@@ -1,22 +1,36 @@
 # Setup
 
-The site is a React (Vite) app with one Vercel serverless function (`api/rpc.js`). Sessions, bookings and certificates are stored in Upstash Redis.
+The site is a React (Vite) app with one Vercel serverless function (`api/rpc.js`). Sessions, bookings and certificates are stored in Firebase Cloud Firestore. Only the server touches the database, through the Firebase Admin SDK, so the booking rules and the trainer password stay on the server.
 
-## 1. Connect storage (one time)
+## 1. Create the Firebase database (one time)
 
-1. Open the project in the Vercel dashboard.
-2. Go to **Storage › Create Database**, choose **Upstash for Redis** (the free plan is enough) and connect it to this project.
-   Vercel adds the connection settings (`KV_REST_API_URL` / `KV_REST_API_TOKEN` or `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`) for you.
+1. Go to the Firebase console and create a project (or open an existing one).
+2. Open **Build › Firestore Database › Create database**. Choose **production mode** and the location **asia-south1 (Mumbai)**.
+3. Open **Firestore › Rules**, paste in the contents of [`firestore.rules`](firestore.rules) and click **Publish**. It blocks all direct browser access; the server is not affected by rules.
+   (With the Firebase CLI instead: `firebase deploy --only firestore:rules`.)
 
-## 2. Set the trainer password
+## 2. Get the service account key
 
-In **Settings › Environment Variables**, add `ADMIN_PASSWORD` with a password of your choice. There is no default: trainer sign-in fails until it is set.
+In the Firebase console, open **Project settings › Service accounts › Generate new private key**. A JSON file downloads. Keep it private: it gives full access to the database.
 
-## 3. Redeploy
+## 3. Add the settings in Vercel
+
+In the Vercel project, open **Settings › Environment Variables** and add:
+
+| Name | Value |
+| --- | --- |
+| `FIREBASE_SERVICE_ACCOUNT` | the whole contents of the JSON file, pasted as is |
+| `ADMIN_PASSWORD` | the trainer password of your choice (there is no default) |
+
+Instead of `FIREBASE_SERVICE_ACCOUNT` you can set `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY` separately.
+
+## 4. Redeploy
 
 Go to **Deployments**, open the latest one and choose **Redeploy**, so the new settings take effect.
 
 The first time the page loads, it creates a starter schedule for the next 45 days (weekdays). Trainers can add, close or delete sessions from the admin area.
+
+Until the Firebase settings are in place, the page shows a "Storage not connected" banner.
 
 ## Trainers
 
@@ -31,4 +45,11 @@ vercel env pull .env.local
 vercel dev
 ```
 
-`vercel dev` runs both the React app and the `/api/rpc` function. `npm run dev` runs only the front end, which then shows "Storage not connected".
+`vercel dev` runs both the React app and the `/api/rpc` function. `npm run dev` runs only the front end, which then can't load data.
+
+## Data layout (Firestore)
+
+- `sessions/{sessionId}`: training sessions (track, date, time, duration, capacity, trainer, status)
+- `bookings/{bookingId}`: bookings, with the browser token of the client who booked
+- `certificates/{certificateId}`: issued certificates
+- `settings/config`: Academy link; `settings/meta`: write marker that serializes transactions

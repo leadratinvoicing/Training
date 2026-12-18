@@ -4,7 +4,7 @@ import { api } from '../api.js';
 
 export function installAdapter() {
 /* Data adapter: gives the page a claude.use("db"|"user"|"downloads") interface,
-   backed by the /api/rpc endpoint (Vercel function + Upstash Redis). */
+   backed by the /api/rpc endpoint (Vercel function + Firebase Firestore). */
 window.claude = (function () {
   var run = function (fn) { return api.apply(null, arguments); };
   var CH = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';

@@ -16,7 +16,7 @@ function StorageBanner() {
   if (!missing) return null;
   return (
     <div className="backend-banner" role="alert">
-      Storage not connected. Add Upstash Redis to this project in Vercel › Storage, then redeploy.
+      Storage not connected. Add the Firebase service account to this project in Vercel (FIREBASE_SERVICE_ACCOUNT), then redeploy.
     </div>
   );
 }

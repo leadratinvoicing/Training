@@ -4,7 +4,7 @@ Client onboarding and training-slot booking: pick a training, choose seats, trac
 
 - **Front end:** React + Vite (`src/`)
 - **API:** one Vercel function, `api/rpc.js`, with the booking rules in `api/_lib/core.js`
-- **Storage:** Upstash Redis (connected from Vercel › Storage)
+- **Database:** Firebase Cloud Firestore, accessed only from the server (`api/_lib/firestore.js`, Firebase Admin SDK)
 
 ## Run locally
 
@@ -17,11 +17,11 @@ vercel dev
 
 ## Deploy
 
-Vercel builds it automatically (framework preset **Vite**, build `npm run build`, output `dist`). Before it can take bookings, connect Upstash Redis and set `ADMIN_PASSWORD`. See [SETUP.md](SETUP.md).
+Vercel builds it automatically (framework preset **Vite**, build `npm run build`, output `dist`). Before it can take bookings, add `FIREBASE_SERVICE_ACCOUNT` and `ADMIN_PASSWORD` in Vercel. See [SETUP.md](SETUP.md).
 
 ## Booking rules (enforced on the server)
 
-- Seats are checked inside a Redis lock, so a seat can never be booked twice.
+- Every booking runs in a Firestore transaction that re-checks the seats, so a seat can never be booked twice.
 - Admin Training Part 2 is at least 7 days after Part 1; Part 3 comes after Part 2.
 - Missing a session (no-show) blocks rebooking that training for 7 days.
 - User Training is always 45 minutes; at most 5 seats per admin booking and 10 per user booking.

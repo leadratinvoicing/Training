@@ -1,14 +1,15 @@
 /**
  * Leadrat Client Onboarding & Training: server logic.
- * Data is stored as one JSON document in Redis (key DATA_KEY):
- *   { sessions: [...], bookings: [...], certificates: [...], settings: { academyUrl } }
- * Writes run inside a Redis lock (SET NX PX), so seats can never be double-booked.
- * createCore(redis) takes any client with get/set/del (Upstash Redis in production, a stub in tests).
+ * createCore(store) works on a plain data object
+ *   D = { sessions: [...], bookings: [...], certificates: [...], settings: { academyUrl, seeded } }
+ * through a store with two methods:
+ *   read()        → D (a fresh copy)
+ *   transact(fn)  → runs fn(D) atomically and saves whatever fn changed in D
+ * The Firestore store (firestore.js) runs every transact() as a Firestore transaction,
+ * so seats are re-checked and written atomically and can never be double-booked.
  */
 
 const TZ = 'Asia/Kolkata';
-const DATA_KEY = 'lr:data';
-const LOCK_KEY = 'lr:lock';
 const MAXSEATS = { p1: 5, p2: 5, p3: 5, user: 10 };
 const TRACKS = ['p1', 'p2', 'p3', 'user'];
 
@@ -28,7 +29,6 @@ function rid(prefix, n) { const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = 
 function validTok(t) { return typeof t === 'string' && /^[A-Za-z0-9]{24}$/.test(t); }
 function isAdmin(pw) { const real = process.env.ADMIN_PASSWORD; return !!pw && !!real && String(pw) === real; }
 function seatsOf(b) { return String(b.seats || '').split(',').map(Number).filter((n) => n > 0); }
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function sessOut(s) { return { id: s.id, track: s.track, date: s.date, time: s.time, dur: +s.dur || 60, cap: +s.cap || 0, trainer: s.trainer, status: s.status || 'open' }; }
 function itemOut(b) { return { bid: b.bid, sid: b.sid, track: b.track, date: b.date, time: b.time, dur: +b.dur || 60, trainer: b.trainer, seats: seatsOf(b), company: b.company, contact: b.contact, email: b.email, lang: b.lang, trainees: b.trainees, focus: b.focus, status: b.status, at: +b.at || 0 }; }
@@ -76,40 +76,17 @@ function elig(D, token, track) {
   return { ok: true, min };
 }
 
-export function createCore(redis) {
-  if (!redis) throw new Error('Storage not connected');
-
-  async function load() {
-    let raw = await redis.get(DATA_KEY);
-    if (typeof raw === 'string') raw = JSON.parse(raw);
-    const D = raw && typeof raw === 'object' ? raw : {};
-    D.sessions = D.sessions || []; D.bookings = D.bookings || []; D.certificates = D.certificates || []; D.settings = D.settings || {};
-    return D;
-  }
-  const save = (D) => redis.set(DATA_KEY, JSON.stringify(D));
-
-  /** Runs fn while holding the Redis lock; returns busy() if the lock can't be taken. */
-  async function locked(fn, busy) {
-    const id = rid('', 16);
-    let got = false;
-    for (let i = 0; i < 40 && !got; i++) {
-      got = (await redis.set(LOCK_KEY, id, { nx: true, px: 10000 })) === 'OK';
-      if (!got) await sleep(100 + Math.random() * 100);
-    }
-    if (!got) return busy();
-    try { return await fn(); }
-    finally { if ((await redis.get(LOCK_KEY)) === id) await redis.del(LOCK_KEY); }
-  }
+export function createCore(store) {
+  if (!store) throw new Error('Storage not connected');
 
   /** Everything the page needs. Clients get only their own account; the trainer (with password) gets all accounts. */
   async function api_state(token, pw) {
-    let D = await load();
-    if (!D.sessions.length && !D.seeded) {
-      await locked(async () => {
-        D = await load();
-        if (!D.sessions.length && !D.seeded) { seedSessions(D); D.seeded = true; await save(D); }
-      }, () => null);
-      D = await load();
+    let D = await store.read();
+    if (!D.sessions.length && !D.settings.seeded) {
+      await store.transact(async (T) => {
+        if (!T.sessions.length && !T.settings.seeded) { seedSessions(T); T.settings.seeded = true; }
+      });
+      D = await store.read();
     }
     const admin = isAdmin(pw);
     const seats = [];
@@ -142,8 +119,7 @@ export function createCore(redis) {
     if (!form.company || !form.contact || !form.lang || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) return { ok: false, msg: 'Please fill in all required details.' };
     const nums = (Array.isArray(p.seats) ? p.seats : []).map(Number).filter((n, i, a) => Number.isInteger(n) && n > 0 && a.indexOf(n) === i).sort((a, b) => a - b);
 
-    return locked(async () => {
-      const D = await load();
+    return store.transact(async (D) => {
       const s = D.sessions.find((x) => x.id === String(p.sid));
       if (!s || s.status === 'closed') return { ok: false, msg: 'This session is no longer open for booking.' };
       if (past(s.date, s.time)) return { ok: false, msg: 'This session has already started.' };
@@ -158,17 +134,15 @@ export function createCore(redis) {
       let bid; do { bid = rid('LR-', 6); } while (D.bookings.some((b) => b.bid === bid));
       const row = Object.assign({ bid, token, sid: s.id, track: s.track, date: s.date, time: s.time, dur: s.dur, trainer: s.trainer, seats: nums.join(',') }, form, { status: 'confirmed', at: String(Date.now()), marked: '' });
       D.bookings.push(row);
-      await save(D);
       return { ok: true, item: itemOut(row) };
-    }, () => ({ ok: false, msg: 'Booking is busy right now. Please try again in a moment.' }));
+    });
   }
 
   /** Trainer actions (password required). */
   async function api_admin(pw, action, p) {
     if (!isAdmin(pw)) return { error: 'Not signed in as trainer.' };
     p = p || {};
-    return locked(async () => {
-      const D = await load();
+    return store.transact(async (D) => {
       const find = (list, k, v) => list.find((x) => String(x[k]) === String(v));
       switch (action) {
         case 'saveSession': {
@@ -225,9 +199,8 @@ export function createCore(redis) {
         }
         default: return { error: 'Unknown action.' };
       }
-      await save(D);
       return { ok: true };
-    }, () => ({ error: 'Busy, please try again.' }));
+    });
   }
 
   return { api_state, api_login, api_book, api_admin };
