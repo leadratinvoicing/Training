@@ -1,10 +1,10 @@
 /* eslint-disable */
-// Ported from apps-script/Index.html: same claude.use(...) interface, now backed by the Apps Script JSON API.
+// Data adapter for the page logic in app.js.
 import { api } from '../api.js';
 
 export function installAdapter() {
-/* Data adapter: gives the page the same claude.use('db'|'user'|'downloads') interface,
-   backed by the Apps Script functions in Code.gs (Google Sheet storage). */
+/* Data adapter: gives the page a claude.use("db"|"user"|"downloads") interface,
+   backed by the /api/rpc endpoint (Vercel function + Upstash Redis). */
 window.claude = (function () {
   var run = function (fn) { return api.apply(null, arguments); };
   var CH = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';

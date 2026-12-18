@@ -1,5 +1,5 @@
 /* eslint-disable */
-// Ported from apps-script/Index.html (page logic, unchanged).
+// Page logic: renders the schedule, seat map, bookings, certificates and trainer admin.
 import { LOGO_SRC } from '../assets/logo.js';
 
 export function startApp() {

@@ -1,10 +1,25 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import markup from './legacy/markup.html?raw';
 import { installAdapter } from './legacy/adapter.js';
 import { startApp } from './legacy/app.js';
-import { API_URL } from './config.js';
+import { STORAGE_EVENT } from './api.js';
 
 let started = false; // guards against React StrictMode running the effect twice
+
+function StorageBanner() {
+  const [missing, setMissing] = useState(false);
+  useEffect(() => {
+    const on = () => setMissing(true);
+    window.addEventListener(STORAGE_EVENT, on);
+    return () => window.removeEventListener(STORAGE_EVENT, on);
+  }, []);
+  if (!missing) return null;
+  return (
+    <div className="backend-banner" role="alert">
+      Storage not connected. Add Upstash Redis to this project in Vercel › Storage, then redeploy.
+    </div>
+  );
+}
 
 export default function App() {
   useEffect(() => {
@@ -16,12 +31,8 @@ export default function App() {
 
   return (
     <>
-      {!API_URL && (
-        <div className="backend-banner" role="alert">
-          Backend not connected yet. Set VITE_API_URL to the Apps Script Web app URL.
-        </div>
-      )}
-      {/* The page markup is kept exactly as in apps-script/Index.html; legacy/app.js renders into it. */}
+      <StorageBanner />
+      {/* Page markup; legacy/app.js renders bookings, seats and dialogs into it. */}
       <div style={{ display: 'contents' }} dangerouslySetInnerHTML={{ __html: markup }} />
     </>
   );

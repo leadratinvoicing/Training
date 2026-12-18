@@ -1,14 +1,12 @@
-import { API_URL } from './config.js';
+// Calls the server logic in api/_lib/core.js through the Vercel function at /api/rpc.
+export const STORAGE_EVENT = 'lr:storage-missing';
 
-// Calls one of the Apps Script API functions (api_state, api_login, api_book, api_admin) through doPost.
-// text/plain keeps it a "simple" request, so the browser sends no CORS preflight.
 export async function api(fn, ...args) {
-  if (!API_URL) throw { code: 'unavailable', message: 'Backend not connected yet' };
   let res;
   try {
-    res = await fetch(API_URL, {
+    res = await fetch('/api/rpc', {
       method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ fn, args }),
     });
   } catch (e) {
@@ -20,6 +18,10 @@ export async function api(fn, ...args) {
   } catch (e) {
     throw { code: 'unavailable', message: 'Bad response from server (' + res.status + ')' };
   }
-  if (!data || !data.ok) throw { code: 'unavailable', message: (data && data.error) || 'Request failed' };
+  if (!data || !data.ok) {
+    const message = (data && data.error) || 'Request failed';
+    if (message === 'Storage not connected') window.dispatchEvent(new Event(STORAGE_EVENT));
+    throw { code: 'unavailable', message };
+  }
   return data.result;
 }
