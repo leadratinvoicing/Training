@@ -34,7 +34,11 @@ Until the Firebase settings are in place, the page shows a "Storage not connecte
 
 ## Trainers
 
-Open the site with `?admin=1` at the end of the address (for example `https://your-site.vercel.app/?admin=1`) and enter the trainer password. From there you can mark attendance, issue certificates, set the Academy link and manage sessions.
+Open `/admin` on the site (for example `https://your-site.vercel.app/admin`; `?admin=1` also works) and enter the trainer password (`ADMIN_PASSWORD`). From there you can mark attendance, issue certificates, set the Academy link and manage sessions.
+
+- The password is checked on the server. The browser keeps only a signed session token, which expires after 12 hours.
+- **Sign out** in the top bar ends the session on that device.
+- Changing `ADMIN_PASSWORD` in Vercel (and redeploying) signs every trainer out. To sign everyone out without changing the password, set or change the optional `ADMIN_SESSION_SECRET`.
 
 ## Local development
 

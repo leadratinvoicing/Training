@@ -9,7 +9,10 @@
  * so seats are re-checked and written atomically and can never be double-booked.
  */
 
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+
 const TZ = 'Asia/Kolkata';
+const SESSION_HOURS = 12;
 const MAXSEATS = { p1: 5, p2: 5, p3: 5, user: 10 };
 const TRACKS = ['p1', 'p2', 'p3', 'user'];
 
@@ -27,7 +30,29 @@ function addD(s, n) { const p = s.split('-').map(Number); return new Date(Date.U
 function past(d, t) { const td = today(); return d < td || (d === td && t <= nowHM()); }
 function rid(prefix, n) { const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < n; i++) s += a[Math.floor(Math.random() * a.length)]; return prefix + s; }
 function validTok(t) { return typeof t === 'string' && /^[A-Za-z0-9]{24}$/.test(t); }
-function isAdmin(pw) { const real = process.env.ADMIN_PASSWORD; return !!pw && !!real && String(pw) === real; }
+
+/* ---------------- trainer (admin) sessions ----------------
+   Signing in with ADMIN_PASSWORD returns a signed session token that expires after SESSION_HOURS.
+   The browser keeps only that token, never the password. Changing ADMIN_PASSWORD (or the optional
+   ADMIN_SESSION_SECRET) signs every trainer out. */
+function sha(v) { return createHash('sha256').update(String(v)).digest(); }
+function safeEq(a, b) { return timingSafeEqual(sha(a), sha(b)); }
+function sessionKey() { const pw = process.env.ADMIN_PASSWORD; return pw ? sha('lr-admin|' + (process.env.ADMIN_SESSION_SECRET || '') + '|' + pw) : null; }
+function sign(body) { return createHmac('sha256', sessionKey()).update(body).digest('base64url'); }
+function checkPassword(pw) { const real = process.env.ADMIN_PASSWORD; return !!pw && !!real && safeEq(pw, real); }
+function issueSession() {
+  const exp = Date.now() + SESSION_HOURS * 3600 * 1000;
+  const body = Buffer.from(JSON.stringify({ r: 'admin', exp })).toString('base64url');
+  return { token: body + '.' + sign(body), exp };
+}
+function isAdmin(tok) {
+  if (!sessionKey() || typeof tok !== 'string' || tok.length > 400) return false;
+  const i = tok.indexOf('.'); if (i < 1) return false;
+  const body = tok.slice(0, i), sig = tok.slice(i + 1);
+  if (!safeEq(sig, sign(body))) return false;
+  try { const p = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')); return p.r === 'admin' && +p.exp > Date.now(); } catch (e) { return false; }
+}
+const SESSION_EXPIRED = 'Your trainer session has expired. Please sign in again.';
 function seatsOf(b) { return String(b.seats || '').split(',').map(Number).filter((n) => n > 0); }
 
 function sessOut(s) { return { id: s.id, track: s.track, date: s.date, time: s.time, dur: +s.dur || 60, cap: +s.cap || 0, trainer: s.trainer, status: s.status || 'open' }; }
@@ -79,8 +104,8 @@ function elig(D, token, track) {
 export function createCore(store) {
   if (!store) throw new Error('Storage not connected');
 
-  /** Everything the page needs. Clients get only their own account; the trainer (with password) gets all accounts. */
-  async function api_state(token, pw) {
+  /** Everything the page needs. Clients get only their own account; a signed-in trainer gets all accounts. */
+  async function api_state(token, session) {
     let D = await store.read();
     if (!D.sessions.length && !D.settings.seeded) {
       await store.transact(async (T) => {
@@ -88,7 +113,7 @@ export function createCore(store) {
       });
       D = await store.read();
     }
-    const admin = isAdmin(pw);
+    const admin = isAdmin(session);
     const seats = [];
     D.bookings.forEach((b) => {
       if (b.status === 'cancelled') return;
@@ -106,7 +131,13 @@ export function createCore(store) {
 
   async function api_login(pw) {
     if (!process.env.ADMIN_PASSWORD) throw new Error('Trainer password is not set up. Add ADMIN_PASSWORD in the Vercel project settings.');
-    return isAdmin(pw);
+    if (!checkPassword(pw)) { await new Promise((r) => setTimeout(r, 800)); return { ok: false }; }
+    return Object.assign({ ok: true }, issueSession());
+  }
+
+  /** Is this trainer session token still valid? */
+  async function api_session(session) {
+    return { ok: isAdmin(session) };
   }
 
   /** Books seats atomically: seats are re-checked inside the lock. */
@@ -138,9 +169,9 @@ export function createCore(store) {
     });
   }
 
-  /** Trainer actions (password required). */
-  async function api_admin(pw, action, p) {
-    if (!isAdmin(pw)) return { error: 'Not signed in as trainer.' };
+  /** Trainer actions (signed-in trainer session required). */
+  async function api_admin(session, action, p) {
+    if (!isAdmin(session)) return { error: SESSION_EXPIRED, code: 'session' };
     p = p || {};
     return store.transact(async (D) => {
       const find = (list, k, v) => list.find((x) => String(x[k]) === String(v));
@@ -203,5 +234,5 @@ export function createCore(store) {
     });
   }
 
-  return { api_state, api_login, api_book, api_admin };
+  return { api_state, api_login, api_session, api_book, api_admin };
 }

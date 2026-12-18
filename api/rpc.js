@@ -1,8 +1,8 @@
 import { getCore } from './_lib/store.js';
 
-const FNS = ['api_state', 'api_login', 'api_book', 'api_admin'];
+const FNS = ['api_state', 'api_login', 'api_session', 'api_book', 'api_admin'];
 
-// POST {"fn": "api_state" | "api_login" | "api_book" | "api_admin", "args": [...]}
+// POST {"fn": "api_state" | "api_login" | "api_session" | "api_book" | "api_admin", "args": [...]}
 // → {"ok": true, "result": ...} or {"ok": false, "error": "..."}
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');

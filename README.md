@@ -1,6 +1,6 @@
 # Leadrat Training Booking
 
-Client onboarding and training-slot booking: pick a training, choose seats, track progress, get certified. Trainers manage sessions, attendance and certificates with `?admin=1`.
+Client onboarding and training-slot booking: pick a training, choose seats, track progress, get certified. Trainers sign in at `/admin` to manage sessions, attendance and certificates.
 
 - **Front end:** React + Vite (`src/`)
 - **API:** one Vercel function, `api/rpc.js`, with the booking rules in `api/_lib/core.js`

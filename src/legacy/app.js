@@ -506,7 +506,7 @@ function synced(){live(true,'Live · '+new Date().toLocaleTimeString('en-IN',{ho
  canWrite=user?await user.can('data.write'):null;
  if(canWrite===false)notice('You can view this dashboard, but your access doesn\'t allow booking. Ask your Leadrat contact for access.');
  else if(!uid)notice('Sign in to book training and track your certification.');
- if(isAdmin){$('#adminBtn').classList.remove('hide');
+ if(isAdmin){$('#adminBtn').classList.remove('hide');$('#signOutBtn').classList.remove('hide');$('#signOutBtn').onclick=()=>user.signOut();
   db.collection('bookings').onSnapshot(snap=>{accounts=snap.docs.map(d=>{const x=d.data()||{};return{uid:d.id,profile:x.profile||null,items:x.items||{},certs:x.certs||{}}});if(adminOpen)rAdmin()},()=>{});
  }
  if(uid)db.doc('bookings/'+uid).onSnapshot(snap=>{const x=snap.exists?snap.data()||{}:{};me={profile:x.profile||null,items:{...(x.items||{})},certs:{...(x.certs||{})}};if(gotSessions)rAll();else{rBoard();rCertify();rCerts()}},()=>{});

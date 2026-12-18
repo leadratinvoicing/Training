@@ -14,7 +14,12 @@ window.claude = (function () {
     token = Array.from(crypto.getRandomValues(new Uint8Array(24)), function (x) { return CH[x % CH.length]; }).join('');
     try { localStorage.setItem('lr_token', token); } catch (e) {}
   }
-  try { pw = sessionStorage.getItem('lr_admin'); } catch (e) {}
+  /* Trainer session: a signed, expiring token from api_login (never the password itself). */
+  var SKEY = 'lr_admin_session';
+  try { sessionStorage.removeItem('lr_admin'); } catch (e) {} // old builds stored the raw password here
+  try { var sv = JSON.parse(localStorage.getItem(SKEY) || 'null'); if (sv && sv.token && +sv.exp > Date.now()) pw = sv.token; else localStorage.removeItem(SKEY); } catch (e) {}
+  function saveSession(r) { pw = r.token; try { localStorage.setItem(SKEY, JSON.stringify({ token: r.token, exp: r.exp })); } catch (e) {} }
+  function clearSession() { pw = null; try { localStorage.removeItem(SKEY); } catch (e) {} }
 
   var L = { sessions: new Set(), seats: new Set(), config: new Set(), mine: new Set(), accounts: new Set() };
   var META = { fromCache: false, hasPendingWrites: false };
@@ -49,6 +54,7 @@ window.claude = (function () {
 
   async function admin(action, payload) {
     var r = await run('api_admin', pw || '', action, payload);
+    if (r && r.code === 'session') { clearSession(); alert(r.error); location.href = '/admin'; }
     if (r && r.error) throw { code: 'invalid_argument', message: r.error };
     return r;
   }
@@ -80,30 +86,31 @@ window.claude = (function () {
     book: async function (p) { var r = await run('api_book', token, p); await refresh(); return r; }
   };
 
-  /* Trainer sign-in: open the web-app link with ?admin=1 */
+  /* Trainer sign-in: open /admin (or any page with ?admin=1). A valid saved session signs in automatically. */
   var adminReady = new Promise(function (resolve) {
-    var go = function (params) {
-      if (!params || !('admin' in params)) return resolve(false);
-      if (pw) return run('api_login', pw).then(function (ok) { if (ok) resolve(true); else { pw = null; ask(resolve); } }, function () { resolve(false); });
-      ask(resolve);
-    };
-    try { var q = new URLSearchParams(location.search), o = {}; q.forEach(function (v, k) { o[k] = v; }); go(o); } catch (e) { resolve(false); }
+    var wants = false;
+    try { wants = /^\/admin\/?$/.test(location.pathname) || new URLSearchParams(location.search).has('admin'); } catch (e) {}
+    if (pw) return run('api_session', pw).then(function (r) {
+      if (r && r.ok) return resolve(true);
+      clearSession(); if (wants) ask(resolve); else resolve(false);
+    }, function () { resolve(false); });
+    if (wants) ask(resolve); else resolve(false);
   });
   function ask(resolve) {
     var show = function () {
       var o = document.createElement('div');
       o.className = 'ov'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.style.zIndex = 60;
-      o.innerHTML = '<form class="dlg" style="width:min(440px,100%)"><div class="dlg-h"><h2>Trainer sign in</h2></div><div class="dlg-b"><label class="f">Admin password<input type="password" required autocomplete="current-password"></label><p class="err" role="alert"></p><div class="btns"><button class="btn pri" type="submit">Sign in</button><button class="btn" type="button">Continue as client</button></div></div></form>';
+      o.innerHTML = '<form class="dlg" style="width:min(440px,100%)"><div class="dlg-h"><h2>Trainer admin sign in</h2></div><div class="dlg-b"><p class="mut" style="margin:0">Enter the trainer password to manage sessions, attendance and certificates. You stay signed in on this device for 12 hours.</p><label class="f">Admin password<input type="password" required autocomplete="current-password"></label><p class="err" role="alert"></p><div class="btns"><button class="btn pri" type="submit">Sign in</button><button class="btn" type="button">Continue as client</button></div></div></form>';
       document.body.appendChild(o);
       var inp = o.querySelector('input'), err = o.querySelector('.err'); inp.focus();
       o.querySelector('button[type=button]').onclick = function () { o.remove(); resolve(false); };
       o.querySelector('form').onsubmit = function (e) {
         e.preventDefault(); err.textContent = 'Checking…';
-        run('api_login', inp.value).then(function (ok) {
-          if (!ok) { err.textContent = 'Wrong password.'; return; }
-          pw = inp.value; try { sessionStorage.setItem('lr_admin', pw); } catch (x) {}
+        run('api_login', inp.value).then(function (r) {
+          if (!r || !r.ok || !r.token) { err.textContent = 'Wrong password.'; inp.select(); return; }
+          saveSession(r);
           o.remove(); resolve(true); refresh();
-        }, function () { err.textContent = 'Could not reach the server. Try again.'; });
+        }, function (x) { err.textContent = (x && x.message && /password is not set up/.test(x.message)) ? x.message : 'Could not reach the server. Try again.'; });
       };
     };
     if (document.body) show(); else document.addEventListener('DOMContentLoaded', show);
@@ -112,7 +119,8 @@ window.claude = (function () {
     id: async function () { return token; },
     canEdit: function () { return adminReady; },
     can: async function () { return true; },
-    isOwner: async function () { return false; }
+    isOwner: async function () { return false; },
+    signOut: function () { clearSession(); location.href = '/'; }
   };
   var downloads = {
     save: async function (o) {
