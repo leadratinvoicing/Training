@@ -347,3 +347,16 @@ pre.ics{background:var(--soft);border-radius:12px;padding:12px;font-size:12px;ma
 .auth-or::before,.auth-or::after{content:"";flex:1;border-top:1px solid var(--line)}
 .auth-client{width:100%;min-height:48px;justify-content:center;text-decoration:none;display:inline-flex;align-items:center}
 .auth-note{margin:0;text-align:center;font-size:13px;color:var(--mut)}
+/* Trainer sign-in on the booking page: deliberately small and secondary. */
+.auth-card .auth-or{font-size:11px;margin-top:14px}
+.auth-sm-label{font-size:11px!important;font-weight:600;color:var(--mut)}
+.auth-sm input{min-height:32px;font-size:12px;padding:0 10px;border-radius:8px}
+.auth-sm .pw-toggle{min-width:48px;font-size:11px;border-radius:8px}
+.auth-card .auth-sm-err{min-height:0;font-size:11px}
+.auth-sm-btn{min-height:32px!important;font-size:12px;border-radius:8px}
+/* Centred card: icon, title, label and messages. */
+.auth-card{text-align:center}
+.auth-card .auth-badge{justify-self:center}
+.auth-sm .pw-toggle{display:grid;place-items:center;color:var(--mut)}
+.auth-sm .pw-toggle svg{width:16px;height:16px}
+.auth-sm .pw-toggle:hover{color:var(--ink)}

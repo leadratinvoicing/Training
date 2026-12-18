@@ -36,7 +36,7 @@ Until the Firebase settings are in place, the page shows a "Storage not connecte
 
 | Address | What it shows |
 | --- | --- |
-| `/` | Trainer sign-in first, with **Continue as client** for clients. A trainer who is already signed in goes straight to `/admin`. |
+| `/` | Trainer sign-in first, with **Continue for Booking** for clients. A trainer who is already signed in goes straight to `/admin`. |
 | `/book` | The client booking page (no password needed) |
 | `/admin/login` | Trainer sign-in (same page as `/`) |
 | `/admin` | Trainer admin. Opens only with a valid trainer session, otherwise it sends you to sign in. |
