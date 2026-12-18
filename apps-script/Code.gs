@@ -26,6 +26,25 @@ function doGet() {
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
+/* ---------------- JSON API for the React front end (Vercel) ---------------- */
+// POST body (Content-Type text/plain): {"fn": "api_state" | "api_login" | "api_book" | "api_admin", "args": [...]}
+// Returns {"ok": true, "result": ...} or {"ok": false, "error": "..."}.
+const API_FNS_ = { api_state: api_state, api_login: api_login, api_book: api_book, api_admin: api_admin };
+
+function doPost(e) {
+  let out;
+  try {
+    const req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    const fn = API_FNS_[req.fn];
+    if (!fn) throw new Error('Unknown function');
+    out = { ok: true, result: fn.apply(null, Array.isArray(req.args) ? req.args : []) };
+  } catch (err) {
+    out = { ok: false, error: String((err && err.message) || err) };
+  }
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+
 /* ---------------- one-time setup ---------------- */
 
 function setup() {

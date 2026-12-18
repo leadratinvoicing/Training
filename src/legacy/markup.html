@@ -1,0 +1,156 @@
+<div class="top"><div class="wrap">
+  <div class="lockup"><i class="logo" role="img" aria-label="Leadrat"></i><span>Client Onboarding</span></div>
+  <div class="tr">
+    <span class="live" id="live"><b></b><span>Connecting…</span></span>
+    <button class="btn hide" id="adminBtn" aria-pressed="false">Trainer admin</button>
+  </div>
+</div></div>
+
+<section class="hero">
+  <div class="wrap">
+    <div>
+      <h1 id="hello">Welcome to Leadrat CRM onboarding</h1>
+      <p>Book your live training, learn what each session covers, then earn your Leadrat Academy certificate — all from this page.</p>
+      <button class="btn pri" id="startBtn" type="button">Book a training slot</button>
+    </div>
+    <ol class="journey" id="journey" aria-label="Your onboarding journey">
+      <li><i>1</i>Review modules</li><li><i>2</i>Book a slot</li><li><i>3</i>Attend training</li><li><i>4</i>Get certified</li><li><i>5</i>Download certificate</li>
+    </ol>
+  </div>
+</section>
+<nav class="snav" aria-label="Sections"><div class="wrap">
+  <a href="#status">My progress</a><a href="#book">1 · Schedule &amp; book</a><a href="#curriculum">2 · Curriculum</a><a href="#certify">3 · Certification</a><a href="#certificates">4 · Certificates</a>
+</div></nav>
+<div id="notice" class="hide"><div class="wrap" id="noticeTxt"></div></div>
+
+<section class="wrap sec" id="status" aria-labelledby="stH">
+  <div class="sec-h"><div><h2 id="stH">My progress</h2><p>Every training and certification status for your account, updated live.</p></div></div>
+  <div class="board" id="board"></div>
+  <div class="legend2" aria-label="Status key"><span class="badge b-pend">Training Pending</span><span class="badge b-sch">Training Scheduled</span><span class="badge b-done">Training Completed</span><span class="badge b-cp">Certification Pending</span><span class="badge b-cd">Certification Completed</span></div>
+</section>
+
+<section class="wrap sec" id="book" aria-labelledby="bkH">
+  <div class="sec-h"><div><h2 id="bkH"><span>1 ·</span> Training schedule &amp; booking</h2><p>Choose Admin or User Training, pick a date and time, then reserve seats for your team.</p></div></div>
+  <div class="bk">
+    <div style="display:grid;gap:18px">
+      <div class="card panel">
+        <div class="sh"><i>A</i><h3>Choose your training</h3></div>
+        <div id="tracks"></div>
+        <div class="disc" role="note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><div><b>Attendance is mandatory.</b> Once booked, you must attend at the selected date and time. If you miss the session, the next available slot opens only after 7 days.</div></div>
+      </div>
+      <div class="card panel">
+        <div class="sh"><i>B</i><h3>Date &amp; time</h3></div>
+        <div id="dtArea"><div class="sk"></div></div>
+        <p class="tz mut">All times in IST (UTC+5:30) · live online sessions</p>
+      </div>
+    </div>
+    <section class="card" id="gridcard" aria-label="Seat selection"><div id="grid"></div></section>
+  </div>
+</section>
+
+<section class="wrap sec" id="curriculum" aria-labelledby="cuH">
+  <div class="sec-h"><div><h2 id="cuH"><span>2 ·</span> Training modules &amp; curriculum</h2><p>Know exactly what each session covers before you book.</p></div></div>
+  <div class="cur2">
+    <div class="card">
+      <div class="ch"><h3>Admin Training</h3><span class="badge b-sch">3 parts · for CRM admins</span></div>
+      <ol class="parts">
+        <li class="part"><i>1</i><div><h4>Part 1 – Basic Setup &amp; Configuration</h4><div class="meta">90 minutes · start here</div><p>Get your CRM ready for the team.</p><div class="tags"><span>Initial CRM setup</span><span>Company configuration</span><span>User creation</span><span>Role allocation</span><span>Basic settings</span><span>Essential system configuration</span></div><button class="btn sm" style="margin-top:12px" data-book="p1">Book Part 1</button></div></li>
+        <li class="part"><i>2</i><div><h4>Part 2 – Reports &amp; Data Analysis</h4><div class="meta">90 minutes</div><p class="gap7">⏱ Scheduled at least 7 days after Part 1</p><p>By now your CRM has real data — learn to read it.</p><div class="tags"><span>Reports section</span><span>Dashboards</span><span>Business performance insights</span></div><button class="btn sm" style="margin-top:12px" data-book="p2">Book Part 2</button></div></li>
+        <li class="part"><i>3</i><div><h4>Part 3 – Advanced Features &amp; Process Understanding</h4><div class="meta">120 minutes · after Part 2</div><p>A detailed walkthrough so the whole system gets adopted.</p><div class="tags"><span>Advanced CRM features</span><span>Workflow management</span><span>Automation</span><span>Process mapping</span></div><button class="btn sm" style="margin-top:12px" data-book="p3">Book Part 3</button></div></li>
+      </ol>
+    </div>
+    <div class="card ut">
+      <div class="ch"><h3>User Training</h3><span class="badge b-done">For every user</span></div>
+      <div class="big"><b>45</b><span class="mut">minutes, strictly</span></div>
+      <div class="duo"><div><b>Mobile App</b><span class="mut">Basic functionality on the go</span></div><div><b>Web App</b><span class="mut">Basic functionality at the desk</span></div></div>
+      <ul><li>Day-to-day activities</li><li>Lead management</li><li>Follow-ups and updates</li><li>Essential user workflows</li></ul>
+      <p class="mut" style="margin:0 0 14px;font-size:15px">Goal: every user operates the CRM confidently after one session.</p>
+      <button class="btn pri" data-book="user">Book User Training</button>
+    </div>
+  </div>
+</section>
+
+<section class="wrap sec" id="certify" aria-labelledby="ceH">
+  <div class="sec-h"><div><h2 id="ceH"><span>3 ·</span> Training completion &amp; Academy certification</h2><p>Unlocks as soon as your live training is marked complete.</p></div></div>
+  <div class="card cert3" id="certBox"></div>
+</section>
+
+<section class="wrap sec" id="certificates" aria-labelledby="ctH">
+  <div class="sec-h"><div><h2 id="ctH"><span>4 ·</span> Certification status &amp; certificates</h2><p>Your certificates appear here automatically once your certification is recorded.</p></div></div>
+  <div class="certs" id="certs"></div>
+</section>
+
+<section id="admin" class="hide" aria-labelledby="adminH">
+  <div class="wrap">
+    <h2 id="adminH">Trainer admin</h2>
+    <p class="mut" style="margin:6px 0 0">Visible only to editors. Every change updates client dashboards instantly.</p>
+    <div class="stat" id="stats"></div>
+
+    <h3>Academy certification link</h3>
+    <form id="setForm" class="ag" style="grid-template-columns:minmax(0,1fr) auto">
+      <label class="f">Leadrat Academy Certification Program URL<input type="url" id="acUrl" placeholder="https://…" required></label>
+      <button class="btn pri" type="submit">Save link</button>
+    </form>
+    <p class="amsg" id="sMsg" role="status"></p>
+
+    <h3>Client accounts — attendance &amp; certificates</h3>
+    <div class="tools"><input id="aSearch" type="search" placeholder="Search company, contact, email, booking ID…" aria-label="Search accounts"><button class="btn" id="csvBtn" type="button">Copy bookings as CSV</button></div>
+    <div id="accounts"></div>
+    <p class="amsg" id="bMsg" role="status"></p>
+
+    <h3>Create training sessions</h3>
+    <form id="cForm" class="ag">
+      <label class="f">Training<select id="cTrack"></select></label>
+      <label class="f">Date<input type="date" id="cDate" required></label>
+      <label class="f">Start (IST)<input type="time" id="cTime" value="11:00" required></label>
+      <label class="f">Duration (min)<input type="number" id="cDur" value="90" min="15" max="480" step="15" required></label>
+      <label class="f">Seats (capacity)<input type="number" id="cCap" value="10" min="1" max="60" required></label>
+      <label class="f">Trainer<input type="text" id="cTrainer" placeholder="Trainer name" maxlength="60"></label>
+      <label class="f">Repeat for (days)<input type="number" id="cRep" value="1" min="1" max="30"></label>
+      <label class="chk"><input type="checkbox" id="cWk" checked> Skip weekends</label>
+      <button class="btn pri" type="submit">Create session</button>
+    </form>
+    <p class="amsg" id="cMsg" role="status"></p>
+
+    <h3>Sessions &amp; seat map</h3>
+    <div class="tools"><label class="f" style="flex:0 1 220px">Show<select id="sRange"><option value="7">Next 7 days</option><option value="30">Next 30 days</option><option value="all">All upcoming</option><option value="past">Past sessions</option></select></label><label class="f" style="flex:0 1 260px">Training<select id="sTrack"><option value="">All trainings</option></select></label></div>
+    <div id="aSessions"></div>
+  </div>
+</section>
+
+<footer><div class="wrap"><i class="logo" role="img" aria-label="Leadrat"></i><span>Bookings are confirmed only once you see a Booking ID. Missed sessions can be rebooked after 7 days.</span></div></footer>
+
+<div id="bar" aria-live="polite"><div class="in">
+  <div class="bi"><div><small>Training</small><b id="bTrk">—</b></div><div><small>When</small><b id="bTime">—</b></div><div><small>Seats</small><b id="bSeats">—</b></div></div>
+  <button class="btn pri" id="contBtn" disabled>Continue</button>
+</div></div>
+
+<div class="ov hide" id="ov" role="dialog" aria-modal="true" aria-labelledby="dlgT">
+  <div class="dlg">
+    <div class="dlg-h"><h2 id="dlgT">Your details</h2><button class="x" id="ovX" aria-label="Close">×</button></div>
+    <div class="dlg-b" id="dlgB"></div>
+  </div>
+</div>
+
+<div class="ov hide" id="cov" role="dialog" aria-modal="true" aria-labelledby="covT" style="z-index:45">
+  <div class="dlg" style="width:min(600px,100%)">
+    <div class="dlg-h"><div><div class="cstep" id="covStep">Step 1 of 2</div><h2 id="covT">Which training do you need?</h2></div><button class="x" id="covX" aria-label="Close">×</button></div>
+    <div class="dlg-b" id="covB"></div>
+  </div>
+</div>
+<div class="ov hide" id="pov" role="dialog" aria-modal="true" aria-labelledby="polT" style="z-index:50">
+  <div class="dlg" style="width:min(540px,100%)">
+    <div class="dlg-h"><h2 id="polT">Before you confirm</h2><button class="x" id="povX" aria-label="Close">×</button></div>
+    <div class="dlg-b">
+      <div class="bigdisc" role="alert"><b>Booking disclaimer</b><p>Once you book this training slot, you <strong>must attend</strong> the session at the selected date and time. If you miss the scheduled session or fail to attend, the next available slot will only be accessible <strong>after 7 days</strong>.</p></div>
+      <ul class="pol">
+        <li>Each seat is for one named attendee from your company.</li>
+        <li>The joining link is sent to the work email you provide.</li>
+        <li>Admin Training Part 2 is held at least 7 days after Part 1.</li>
+      </ul>
+      <label class="chk"><input type="checkbox" id="agree"> I understand that missing this session blocks rebooking for 7 days</label>
+      <p class="err" id="polErr" role="alert"></p>
+      <div class="btns"><button class="btn pri" id="bookBtn" disabled>Confirm &amp; Book</button><button class="btn" id="polBack">Back</button></div>
+    </div>
+  </div>
+</div>

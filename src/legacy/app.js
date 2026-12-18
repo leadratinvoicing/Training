@@ -1,0 +1,518 @@
+/* eslint-disable */
+// Ported from apps-script/Index.html (page logic, unchanged).
+import { LOGO_SRC } from '../assets/logo.js';
+
+export function startApp() {
+{
+
+const TRACKS=[
+ {id:'p1',grp:'admin',name:'Admin Training – Part 1',short:'Part 1',sub:'Basic Setup & Configuration',dur:90,max:5},
+ {id:'p2',grp:'admin',name:'Admin Training – Part 2',short:'Part 2',sub:'Reports & Data Analysis',dur:90,max:5},
+ {id:'p3',grp:'admin',name:'Admin Training – Part 3',short:'Part 3',sub:'Advanced Features & Process Understanding',dur:120,max:5},
+ {id:'user',grp:'user',name:'User Training',short:'User',sub:'Mobile & Web App basics · 45 min',dur:45,max:10}];
+const PROG={admin:'Admin Training',user:'User Training'};
+const DAYS=50;
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const pd=s=>{const [y,m,d]=String(s).split('-').map(Number);return new Date(y,m-1,d)};
+const addD=(s,n)=>{const d=pd(s);d.setDate(d.getDate()+n);return ymd(d)};
+const fDate=s=>pd(s).toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',year:'numeric'});
+const fDateS=s=>pd(s).toLocaleDateString('en-IN',{day:'numeric',month:'short'});
+const fTime=t=>{const [h,m]=String(t).split(':').map(Number);return `${(h%12)||12}:${pad(m)} ${h<12?'AM':'PM'}`};
+const mins=t=>{const [h,m]=String(t).split(':').map(Number);return h*60+m};
+const endT=(t,d)=>{const x=mins(t)+(+d||60);return `${pad(Math.floor(x/60)%24)}:${pad(x%60)}`};
+const range=s=>`${fTime(s.time)} – ${fTime(endT(s.time,s.dur))}`;
+const lbl=n=>'S-'+pad(n);
+const T=id=>TRACKS.find(t=>t.id===id)||{id,name:String(id),short:String(id),sub:'',grp:'user',dur:60,max:5};
+const today=()=>ymd(new Date());
+const nowMin=()=>{const d=new Date();return d.getHours()*60+d.getMinutes()};
+const rid=(p,n)=>{const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let s='';for(const x of crypto.getRandomValues(new Uint8Array(n)))s+=a[x%a.length];return p+s};
+const SEATART='<svg viewBox="0 0 92 72" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M8 14 Q46 -2 84 14" stroke-linecap="round"/><g fill="currentColor" stroke="none" opacity=".25"><rect x="8" y="30" width="16" height="14" rx="4"/><rect x="30" y="30" width="16" height="14" rx="4"/><rect x="52" y="30" width="16" height="14" rx="4"/><rect x="74" y="30" width="16" height="14" rx="4"/><rect x="8" y="52" width="16" height="14" rx="4"/><rect x="52" y="52" width="16" height="14" rx="4"/><rect x="74" y="52" width="16" height="14" rx="4"/></g><rect x="30" y="52" width="16" height="14" rx="4" fill="currentColor" stroke="none"/></svg>';
+const USERIC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14.8c1.6.8 2.6 2.5 3 5.2"/></svg>';
+const MEDAL='<svg viewBox="0 0 96 96" fill="none" stroke="currentColor" stroke-width="4" aria-hidden="true"><path d="M30 8l10 26M66 8L56 34" stroke-linecap="round"/><circle cx="48" cy="58" r="26"/><circle cx="48" cy="58" r="16" opacity=".35"/><path d="M41 58l5 5 9-10" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+let db=null,user=null,uid=null,isAdmin=false,canWrite=null,dl=null;
+const sessions=new Map(), seats=new Map();
+let accounts=[], me={profile:null,items:{},certs:{}}, cfg={}, gotSessions=false, toast='', adminOpen=false, openSeatsOf=new Set(), openAcc=new Set(), sheetOpen=false;
+const S={track:'p1',date:null,sid:null,count:1,sel:[],form:null,last:null};
+const certImg=new Map();
+
+const taken=sid=>seats.get(sid)||new Map();
+const left=s=>Math.max(0,(+s.cap||0)-[...taken(s.id).keys()].filter(n=>n<=s.cap).length);
+const isPast=s=>s.date<today()||(s.date===today()&&mins(s.time)<=nowMin());
+const isPastDT=(d,t)=>d<today()||(d===today()&&mins(t)<=nowMin());
+const list=()=>[...sessions.values()];
+const forTD=(t,d)=>list().filter(s=>s.track===t&&s.date===d&&s.status!=='closed').sort((a,b)=>mins(a.time)-mins(b.time));
+const myItems=()=>Object.values(me.items||{}).filter(x=>x&&x.bid);
+const myCerts=()=>Object.values(me.certs||{}).filter(c=>c&&c.cid&&c.status!=='revoked');
+
+function live(ok,txt){const l=$('#live');l.classList.toggle('ok',ok);l.lastElementChild.textContent=txt}
+function notice(t){$('#notice').classList.toggle('hide',!t);$('#noticeTxt').textContent=t||''}
+
+/* ---------- training status & rules ---------- */
+function trackState(tid,items=myItems()){
+ const mine=items.filter(i=>i.track===tid);
+ const att=mine.filter(i=>i.status==='attended').sort((a,b)=>b.date.localeCompare(a.date));
+ const conf=mine.filter(i=>i.status==='confirmed').sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
+ const miss=mine.filter(i=>i.status==='noshow').sort((a,b)=>b.date.localeCompare(a.date));
+ if(conf.length){const c=conf[0];return{k:'sch',label:'Training Scheduled',item:c,note:isPastDT(c.date,c.time)?'Awaiting attendance update':`${fDate(c.date)} · ${fTime(c.time)} IST`}}
+ if(att.length)return{k:'done',label:'Training Completed',item:att[0],note:`Attended ${fDate(att[0].date)}`};
+ if(miss.length){const until=addD(miss[0].date,7);if(until>today())return{k:'miss',label:'Missed · rebook after 7 days',item:miss[0],note:`Next slot opens ${fDate(until)}`,until}}
+ return{k:'pend',label:'Training Pending',note:'Not booked yet'};
+}
+function anchorDate(tid){const st=trackState(tid);return st.item&&(st.k==='sch'||st.k==='done')?st.item.date:null}
+function elig(tid){
+ const st=trackState(tid);let min=today();
+ if(st.k==='sch')return{ok:false,title:`${T(tid).short} is already scheduled`,why:st.note+'. You can book the next step once this one is on your calendar.'};
+ if(st.k==='done'&&tid!=='user')return{ok:false,title:`${T(tid).short} completed`,why:'Well done. Move on to the next part or your certification.'};
+ if(st.until)min=st.until;
+ if(tid==='p2'){const a=anchorDate('p1');if(!a)return{ok:false,title:'Book Part 1 first',why:'Part 2 – Reports & Data Analysis is held at least 7 days after Part 1, once your CRM has data.'};const m=addD(a,7);if(m>min)min=m}
+ if(tid==='p3'){const a=anchorDate('p2');if(!a)return{ok:false,title:'Book Part 2 first',why:'Part 3 – Advanced Features follows Part 2.'};const m=addD(a,1);if(m>min)min=m}
+ return{ok:true,min,note:st.until?`You missed your last session — booking reopens ${fDate(st.until)}.`:tid==='p2'?`Part 2 opens 7 days after your Part 1 (from ${fDate(min)}).`:tid==='p3'?`Available after your Part 2 (from ${fDate(min)}).`:''};
+}
+function certState(prog){
+ const c=myCerts().filter(x=>x.program===prog).sort((a,b)=>b.issued.localeCompare(a.issued))[0];
+ if(c)return{k:'cd',label:'Certification Completed',cert:c};
+ const done=TRACKS.filter(t=>t.grp===prog).some(t=>trackState(t.id).k==='done');
+ return done?{k:'cp',label:'Certification Pending'}:{k:'lock',label:'Unlocks after training'};
+}
+
+/* ---------- progress board & journey ---------- */
+function rBoard(){
+ const cards=TRACKS.map(t=>{const st=trackState(t.id),e=elig(t.id);
+  const cls={pend:'b-pend',sch:'b-sch',done:'b-done',miss:'b-miss'}[st.k];
+  const act=st.k==='sch'?`<button class="btn sm" data-tk="${esc(st.item.bid)}">View ticket</button>`:e.ok?`<button class="btn sm ${st.k==='pend'&&t.id!=='user'?'pri':''}" data-book="${t.id}">${st.k==='done'?'Book another batch':'Book slot'}</button>`:st.k==='done'?'':`<span class="mut" style="font-size:13px">${esc(e.title)}</span>`;
+  return `<div class="card st"><span class="k">${esc(t.grp==='admin'?'Admin Training':'User Training · 45 min')}</span><h3>${esc(t.grp==='admin'?t.short+' · '+t.sub:t.sub.split(' · ')[0])}</h3><span class="badge ${cls}">${esc(st.label)}</span><span class="when">${esc(st.note)}</span>${act}</div>`});
+ for(const p of ['admin','user']){const c=certState(p);
+  cards.push(`<div class="card st cert"><span class="k">Academy certification</span><h3>${esc(PROG[p])} certificate</h3><span class="badge ${c.k==='cd'?'b-cd':c.k==='cp'?'b-cp':'b-pend'}">${esc(c.label)}</span><span class="when">${c.k==='cd'?'Issued '+esc(fDate(c.cert.issued)):c.k==='cp'?'Complete the Academy program':'Complete '+esc(PROG[p])+' first'}</span>${c.k==='cd'?'<a class="btn sm pri" href="#certificates">View certificate</a>':c.k==='cp'?'<a class="btn sm" href="#certify">Start certification</a>':''}</div>`)}
+ $('#board').innerHTML=cards.join('');
+ const its=myItems(),anySch=its.some(i=>i.status==='confirmed'),anyDone=its.some(i=>i.status==='attended'),anyCert=myCerts().length>0;
+ const step=anyCert?5:anyDone?4:anySch?3:its.length?2:1;
+ [...$('#journey').children].forEach((li,i)=>{li.className=i+1<step||(anyCert&&i===4)?'done':i+1===step?'cur':'';li.firstElementChild.textContent=i+1<step||(anyCert&&i===4)?'✓':String(i+1)});
+ const co=me.profile&&me.profile.company;
+ $('#hello').textContent=co?`Welcome, ${co}`:'Welcome to Leadrat CRM onboarding';
+}
+
+/* ---------- booking: track & date ---------- */
+function rTracks(){
+ const g=grp=>TRACKS.filter(t=>t.grp===grp).map(t=>{const st=trackState(t.id),e=elig(t.id);
+  const tag=st.k==='done'?'<span class="tag ok">Done</span>':st.k==='sch'?'<span class="tag ok">Booked</span>':!e.ok?'<span class="tag lk">Locked</span>':st.k==='miss'?'<span class="tag lk">Wait</span>':`<span class="tag">${t.dur} min</span>`;
+  return `<button class="trk" data-t="${t.id}" aria-pressed="${t.id===S.track}"><i class="ic">${t.grp==='user'?USERIC:t.short.slice(-1)}</i><strong>${esc(t.grp==='admin'?t.short:t.name)}</strong><small>${esc(t.sub)}</small>${tag}</button>`}).join('');
+ $('#tracks').innerHTML=`<div class="grp">Admin Training</div><div class="tracks">${g('admin')}</div><div class="grp">User Training</div><div class="tracks">${g('user')}</div>`;
+}
+function dayState(k,min){
+ if(k<min)return['',0];
+ const ss=forTD(S.track,k).filter(s=>!isPast(s));if(!ss.length)return['',0];
+ const st=ss.map(s=>status(s)[0]);return[st.includes('ok')?'ok':st.includes('warn')?'warn':'full',ss.length];
+}
+function pickDefaultDate(){
+ const e=elig(S.track);if(!e.ok){S.date=null;return}
+ const ok=k=>k>=e.min&&forTD(S.track,k).some(s=>!isPast(s));
+ if(S.date&&ok(S.date))return;
+ S.date=null;for(let i=0;i<DAYS;i++){const k=addD(today(),i);if(ok(k)){S.date=k;break}}
+}
+function status(s){
+ if(isPast(s))return['full','Started'];
+ const l=left(s),c=+s.cap||1;
+ if(l<=0)return['full','Full'];
+ if(l<=3||l/c<=.3)return['warn',`Filling fast · ${l} left`];
+ return['ok',`Available · ${l} left`];
+}
+function rDT(){
+ if(!gotSessions)return;
+ const e=elig(S.track);
+ if(!e.ok){$('#dtArea').innerHTML=`<div class="lockmsg"><b>${esc(e.title)}</b><span>${esc(e.why)}</span></div>`;return}
+ let h='';for(let i=0;i<DAYS;i++){const k=addD(today(),i),d=pd(k);const [c,n]=dayState(k,e.min);
+  h+=`<button class="day" data-d="${k}" aria-pressed="${k===S.date}" ${n?'':'disabled'} aria-label="${esc(fDate(k))}, ${n} sessions"><small>${i===0?'Today':d.toLocaleDateString('en-IN',{weekday:'short'})}</small><b>${d.getDate()}</b><small>${d.toLocaleDateString('en-IN',{month:'short'})}</small><i class="${c}"></i></button>`}
+ const ss=S.date?forTD(S.track,S.date):[];
+ const times=!S.date?`<div class="empty">No open dates for ${esc(T(S.track).name)} in the next ${DAYS} days. Check back soon.</div>`:ss.map(s=>{const [c,t]=status(s);const pct=s.cap?Math.round((s.cap-left(s))/s.cap*100):0;
+  return `<button class="pill" data-s="${esc(s.id)}" aria-pressed="${s.id===S.sid}" ${c==='full'?'disabled':''}><b>${esc(range(s))}</b><span class="chip ${c}">${esc(t)}</span><span class="mbar"><i style="width:${pct}%"></i></span></button>`}).join('');
+ const sl=$('#dates')?.scrollLeft||0;
+ $('#dtArea').innerHTML=`${e.note?`<p class="minnote">${esc(e.note)}</p>`:''}<div class="dh"><b>${esc(S.date?fDate(S.date):'Choose a date')}</b><div class="dnav"><button id="dPrev" aria-label="Earlier dates">‹</button><button id="dNext" aria-label="Later dates">›</button></div></div><div class="dstrip" id="dates" role="group" aria-label="Choose a date">${h}</div><div class="times" id="times">${times}</div>`;
+ const ds=$('#dates');ds.scrollLeft=sl;if(!sl){const c=ds.querySelector('[aria-pressed=true]');if(c)ds.scrollLeft=c.offsetLeft-ds.offsetLeft-8}
+}
+
+/* ---------- booking: seats ---------- */
+function rGrid(){
+ const s=sessions.get(S.sid);
+ if(!s||s.track!==S.track||s.date!==S.date){S.sid=null;S.sel=[];$('#grid').innerHTML=`<div class="place">${SEATART}<b>Pick a date and time</b><span>Your seat map appears here, updated live as other clients book.</span></div>`;rBar();return}
+ const tk=taken(s.id),l=left(s),maxC=Math.max(1,Math.min(T(s.track).max,l));
+ if(S.count>maxC){S.count=maxC;S.sel=S.sel.slice(-S.count)}
+ let g='';for(let n=1;n<=(+s.cap||0);n++){const b=tk.has(n),on=S.sel.includes(n);
+  g+=`<button class="seat" data-n="${n}" aria-pressed="${on}" ${b?'disabled':''} aria-label="Seat ${lbl(n)} ${b?'booked':on?'selected':'available'}">${lbl(n)}${b?'<small>Booked</small>':on?'<small>Yours</small>':''}</button>`}
+ $('#grid').innerHTML=`
+ <div class="gc-h"><div><div class="sh" style="margin-bottom:8px"><i>C</i><h3>${esc(T(s.track).name)}</h3></div><p>${esc(fDate(s.date))} · ${esc(range(s))} IST${s.trainer?' · Trainer '+esc(s.trainer):''}</p></div>
+ <div><div class="cl">Seats for your team</div><div class="stepper"><button id="cMinus" aria-label="Fewer seats" ${S.count<=1?'disabled':''}>−</button><output>${S.count} seat${S.count>1?'s':''}</output><button id="cPlus" aria-label="More seats" ${S.count>=maxC?'disabled':''}>+</button></div></div></div>
+ ${toast?`<p class="toast" role="alert">${esc(toast)}</p>`:''}
+ <div class="legend"><span><i class="sw"></i>Available</span><span><i class="sw s"></i>Selected</span><span><i class="sw b"></i>Booked / unavailable</span></div>
+ <div class="stage"><div class="screen">Trainer</div><div class="seats">${g}</div></div>
+ <div class="gc-f"><span><b>${l}</b> of ${esc(s.cap)} seats open · ${S.sel.length}/${S.count} picked</span><button class="linkbtn" id="autoPick">Auto-pick ${S.count} seat${S.count>1?'s':''} →</button></div>`;
+ rBar();
+}
+function rBar(){
+ const s=sessions.get(S.sid);
+ $('#bar').classList.toggle('on',!!s&&!sheetOpen);
+ if(!s)return;
+ $('#bTrk').textContent=T(s.track).name;
+ $('#bTime').textContent=`${fDateS(s.date)} · ${fTime(s.time)}`;
+ const sel=[...S.sel].sort((a,b)=>a-b);
+ $('#bSeats').textContent=sel.length?sel.map(lbl).join(', '):'None yet';
+ const need=S.count-sel.length,c=$('#contBtn');c.disabled=need!==0;c.textContent=need>0?`Pick ${need} more seat${need>1?'s':''}`:'Continue →';
+}
+function rAll(){pickDefaultDate();rBoard();rTracks();rDT();rGrid();rCertify();rCerts();if(adminOpen)rAdmin()}
+
+function goBook(tid){S.track=tid;S.sid=null;S.sel=[];toast='';pickDefaultDate();rAll();$('#book').scrollIntoView({behavior:'smooth'})}
+const LANGS=['English','Hindi','Marathi','Kannada'];
+const langSel=(id,cur)=>{const known=LANGS.includes(cur);return `<select id="${id}" required><option value="">Select a language</option>${LANGS.map(l=>`<option ${cur===l?'selected':''}>${l}</option>`).join('')}<option value="other" ${cur&&!known?'selected':''}>Others (please specify)</option></select>`};
+const langVal=(sel,oth)=>{const v=$(sel).value;return v==='other'?$(oth).value.trim():v};
+const CH={grp:null,lang:''};const cov=$('#cov');
+const ADMIC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>';
+function chStep1(){
+ $('#covStep').textContent='Step 1 of 2';$('#covT').textContent='Which training do you need?';
+ $('#covB').innerHTML=`<div class="opts" role="radiogroup" aria-label="Training type"><button class="opt" role="radio" data-g="admin" aria-checked="${CH.grp==='admin'}"><i class="oi">${ADMIC}</i><b>Admin Training</b><span>For CRM admins · 3 parts: setup &amp; configuration, reports &amp; data analysis, advanced features</span></button><button class="opt" role="radio" data-g="user" aria-checked="${CH.grp==='user'}"><i class="oi">${USERIC}</i><b>User Training</b><span>For every user · 45 minutes · Mobile &amp; Web App basics, leads and follow-ups</span></button></div><div class="btns"><button class="btn pri" id="chNext" ${CH.grp?'':'disabled'}>Next →</button></div>`;
+}
+function chStep2(){
+ const cur=CH.lang||me.profile?.lang||'';
+ $('#covStep').textContent='Step 2 of 2';$('#covT').textContent='Preferred training language';
+ $('#covB').innerHTML=`<div class="sum"><b>${esc(PROG[CH.grp])}</b><span class="mut">We'll match you with a trainer who speaks your language.</span></div><label class="f">Language<span style="display:contents">${langSel('chLang',cur)}</span></label><label class="f ${cur&&!LANGS.includes(cur)?'':'hide'}" id="chOthW">Please specify<input id="chOth" maxlength="40" placeholder="e.g. Tamil, Gujarati, Arabic" value="${esc(cur&&!LANGS.includes(cur)?cur:'')}"></label><p class="err" id="chErr" role="alert"></p><div class="btns"><button class="btn pri" id="chGo">Continue to booking →</button><button class="btn" id="chBack">Back</button></div>`;
+ $('#chLang').focus();
+}
+function openChooser(){chStep1();cov.classList.remove('hide');document.body.style.overflow='hidden'}
+function closeChooser(){cov.classList.add('hide');if(ov.classList.contains('hide'))document.body.style.overflow=''}
+$('#startBtn').onclick=openChooser;$('#covX').onclick=closeChooser;
+cov.addEventListener('click',e=>{if(e.target===cov)return closeChooser();
+ const o=e.target.closest('.opt');if(o){CH.grp=o.dataset.g;chStep1();return}
+ if(e.target.closest('#chNext')&&CH.grp){chStep2();return}
+ if(e.target.closest('#chBack')){chStep1();return}
+ if(e.target.closest('#chGo')){const l=langVal('#chLang','#chOth');if(!l){$('#chErr').textContent=$('#chLang').value==='other'?'Please specify your language.':'Choose a language.';return}
+  CH.lang=l;S.lang=l;closeChooser();
+  const pick=CH.grp==='user'?'user':(['p1','p2','p3'].find(t=>{const k=trackState(t).k;return k!=='done'&&k!=='sch'})||'p3');
+  goBook(pick)}
+});
+cov.addEventListener('change',e=>{if(e.target.id==='chLang')$('#chOthW').classList.toggle('hide',e.target.value!=='other')});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!cov.classList.contains('hide'))closeChooser()});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-book]');if(b)goBook(b.dataset.book);const t=e.target.closest('[data-tk]');if(t){const it=me.items[t.dataset.tk];if(it){S.last=it;receipt(it,false)}}});
+$('#tracks').addEventListener('click',e=>{const b=e.target.closest('.trk');if(!b)return;S.track=b.dataset.t;S.sid=null;S.sel=[];toast='';pickDefaultDate();rAll()});
+$('#dtArea').addEventListener('click',e=>{
+ if(e.target.closest('#dPrev')||e.target.closest('#dNext')){const el=$('#dates');el.scrollBy({left:(e.target.closest('#dPrev')?-1:1)*el.clientWidth*.8,behavior:'smooth'});return}
+ const d=e.target.closest('.day');if(d&&!d.disabled){S.date=d.dataset.d;S.sid=null;S.sel=[];toast='';rDT();rGrid();return}
+ const p=e.target.closest('.pill');if(p&&!p.disabled){S.sid=p.dataset.s;S.sel=[];toast='';rDT();rGrid();if(innerWidth<980)$('#gridcard').scrollIntoView({behavior:'smooth'})}
+});
+$('#dtArea').addEventListener('keydown',e=>{if(!e.target.closest('.day'))return;if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const bs=[...document.querySelectorAll('.day:not(:disabled)')];const n=bs[bs.indexOf(document.activeElement)+(e.key==='ArrowRight'?1:-1)];if(n){n.focus();n.scrollIntoView({block:'nearest',inline:'nearest'});e.preventDefault()}}});
+$('#grid').addEventListener('click',e=>{
+ const s=sessions.get(S.sid);if(!s)return;
+ if(e.target.closest('#cMinus')){S.count=Math.max(1,S.count-1);S.sel=S.sel.slice(-S.count);rGrid();return}
+ if(e.target.closest('#cPlus')){S.count=Math.min(T(s.track).max,Math.max(1,left(s)),S.count+1);rGrid();return}
+ if(e.target.closest('#autoPick')){const tk=taken(s.id);S.sel=[];for(let n=1;n<=s.cap&&S.sel.length<S.count;n++)if(!tk.has(n))S.sel.push(n);toast='';rGrid();return}
+ const b=e.target.closest('.seat');if(!b||b.disabled)return;
+ const n=+b.dataset.n;
+ if(S.sel.includes(n))S.sel=S.sel.filter(x=>x!==n);else{S.sel.push(n);if(S.sel.length>S.count)S.sel.shift()}
+ toast='';rGrid();
+});
+
+/* ---------- confirm flow ---------- */
+const ov=$('#ov'),pov=$('#pov');
+function openOv(){ov.classList.remove('hide');document.body.style.overflow='hidden';sheetOpen=true;rBar()}
+function closeOv(){ov.classList.add('hide');pov.classList.add('hide');document.body.style.overflow='';sheetOpen=false;rBar()}
+$('#ovX').onclick=closeOv;$('#povX').onclick=()=>pov.classList.add('hide');$('#polBack').onclick=()=>pov.classList.add('hide');
+ov.addEventListener('click',e=>{if(e.target===ov)closeOv()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!pov.classList.contains('hide'))pov.classList.add('hide');else if(!ov.classList.contains('hide'))closeOv()}});
+$('#contBtn').onclick=()=>{
+ const s=sessions.get(S.sid);if(!s||S.sel.length!==S.count)return;
+ const f=S.form||me.profile||{};
+ $('#dlgT').textContent='Your details';
+ $('#dlgB').innerHTML=`<div class="sum"><b>${esc(T(s.track).name)}</b><span>${esc(T(s.track).sub)}</span><span>${esc(fDate(s.date))} · ${esc(range(s))} IST</span><span class="mut">Seats ${esc([...S.sel].sort((a,b)=>a-b).map(lbl).join(', '))}</span></div>
+ <form id="dForm" style="display:grid;gap:14px" novalidate>
+  <div class="two"><label class="f">Company name *<input id="fCo" required maxlength="120" autocomplete="organization" value="${esc(f.company)}"></label>
+  <label class="f">Primary contact name *<input id="fCt" required maxlength="80" autocomplete="name" value="${esc(f.contact)}"></label></div>
+  <div class="two"><label class="f">Preferred language *<span style="display:contents">${langSel('fLang',S.lang||me.profile?.lang||'')}</span></label><label class="f ${(S.lang||me.profile?.lang)&&!LANGS.includes(S.lang||me.profile?.lang)?'':'hide'}" id="fOthW">Please specify *<input id="fOth" maxlength="40" value="${esc((S.lang||me.profile?.lang)&&!LANGS.includes(S.lang||me.profile?.lang)?(S.lang||me.profile?.lang):'')}"></label></div>
+  <label class="f">Work email *<input id="fEm" type="email" required maxlength="120" autocomplete="email" placeholder="name@company.com" value="${esc(f.email)}"></label>
+  <label class="f"><span>Attendee names <span class="mut" style="font-weight:500">(optional)</span></span><textarea id="fTr" maxlength="600" placeholder="One per line, up to ${S.count}">${esc(S.form?.trainees)}</textarea></label>
+  <label class="f"><span>Focus areas <span class="mut" style="font-weight:500">(optional)</span></span><textarea id="fFo" maxlength="600" placeholder="e.g. bulk lead import, WhatsApp integration">${esc(S.form?.focus)}</textarea></label>
+  <p class="err" id="fErr" role="alert"></p>
+  <div class="btns"><button class="btn pri" type="submit">Review &amp; confirm →</button><button class="btn" type="button" id="fBack">Change seats</button></div>
+ </form>`;
+ openOv();$('#fCo').focus();
+};
+$('#dlgB').addEventListener('click',e=>{if(e.target.closest('#fBack'))closeOv();if(e.target.closest('#again')){closeOv();S.sel=[];S.form=null;rGrid();$('#status').scrollIntoView({behavior:'smooth'})}if(e.target.closest('#icsBtn'))ics(S.last);if(e.target.closest('#copyBtn'))copyRcpt(S.last)});
+$('#dlgB').addEventListener('change',e=>{if(e.target.id==='fLang')$('#fOthW').classList.toggle('hide',e.target.value!=='other')});
+$('#dlgB').addEventListener('submit',e=>{
+ e.preventDefault();
+ const v=id=>$(id).value.trim();
+ const f={company:v('#fCo'),contact:v('#fCt'),email:v('#fEm'),lang:langVal('#fLang','#fOth'),trainees:v('#fTr'),focus:v('#fFo')};
+ const bad=!f.company?['#fCo','Enter your company name.']:!f.lang?[$('#fLang').value==='other'?'#fOth':'#fLang','Choose your preferred language.']:!f.contact?['#fCt','Enter the primary contact name.']:!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email)?['#fEm','Enter a valid work email.']:null;
+ $('#fErr').textContent=bad?bad[1]:'';if(bad){$(bad[0]).focus();return}
+ S.form=f;S.lang=f.lang;$('#agree').checked=false;$('#bookBtn').disabled=true;$('#polErr').textContent='';pov.classList.remove('hide');$('#agree').focus();
+});
+$('#agree').onchange=e=>{$('#bookBtn').disabled=!e.target.checked};
+
+class Taken extends Error{constructor(n){super('taken');this.n=n}}
+async function reserve(s,nums,bid){
+ const refs=nums.map(n=>({n,ref:db.doc(`seats/${s.id}--${n}`)}));
+ for(const {n,ref} of refs){const r=await ref.acquire({holder:bid,ttlMs:20000});if(!r.acquired)throw new Taken(n)}
+ const fresh=await db.doc('sessions/'+s.id).get();const fs=fresh.exists?fresh.data():null;
+ if(!fs||fs.status==='closed')throw new Error('This session is no longer open for booking.');
+ for(const {n,ref} of refs){if(n>fs.cap)throw new Taken(n);const g=await ref.get();if(g.exists&&g.data()?.bid)throw new Taken(n)}
+ const done=[];
+ try{for(const {n,ref} of refs){await ref.set({sid:s.id,n,bid,uid,at:Date.now()});done.push(ref)}}
+ catch(err){for(const r of done){try{await r.delete()}catch{}}throw err}
+ return refs.map(x=>x.ref);
+}
+$('#bookBtn').onclick=async()=>{
+ const s=sessions.get(S.sid),btn=$('#bookBtn');if(!s)return;
+ if(!db||!uid){$('#polErr').textContent='Booking needs a signed-in view of this page with booking access.';return}
+ const e=elig(s.track);if(!e.ok||s.date<e.min){$('#polErr').textContent=e.ok?`This training can only be booked from ${fDate(e.min)}.`:e.title;return}
+ btn.disabled=true;btn.textContent='Reserving seats…';$('#polErr').textContent='';
+ const nums=[...S.sel].sort((a,b)=>a-b),bid=rid('LR-',6);
+ try{
+  const r=await db.book({sid:s.id,seats:nums,form:S.form});
+  if(!r||!r.ok){if(r&&r.code==='taken')throw new Taken(r.n);throw new Error(r&&r.msg||'Could not complete the booking. Please try again.')}
+  const item=r.item,bid=item.bid,profile={company:item.company,contact:item.contact,email:item.email,lang:item.lang};
+  me.items={...me.items,[bid]:item};me.profile=profile;
+  S.last=item;S.sel=[];S.form=null;
+  pov.classList.add('hide');receipt(item,true);rAll();
+ }catch(err){
+  if(err instanceof Taken){
+   pov.classList.add('hide');closeOv();S.sel=S.sel.filter(x=>x!==err.n);
+   toast=`Seat ${lbl(err.n)} was just taken by another client. Pick a different seat — your other choices are kept.`;
+   rGrid();$('#gridcard').scrollIntoView({behavior:'smooth'});
+  }else $('#polErr').textContent=(err&&err.code==='invalid_argument')?'Your access to this page does not allow booking. Ask your Leadrat contact for access.':(err&&err.message&&!err.code?err.message:'Could not complete the booking. Please try again.');
+ }finally{btn.textContent='Confirm & Book';btn.disabled=!$('#agree').checked}
+};
+function receipt(it,fresh){
+ $('#dlgT').textContent='';
+ $('#dlgB').innerHTML=`${fresh?`<div class="okhead"><i aria-hidden="true">✓</i><div><h2 style="font-size:26px">You're booked!</h2><span class="mut" style="font-size:14px">Seats are now locked for everyone else.</span></div></div>`:''}
+ <div class="ticket"><div class="t1"><div><small>Booking ID</small><div class="bid">${esc(it.bid)}</div></div><i class="logo" role="img" aria-label="Leadrat"></i></div><div class="perf"></div>
+ <dl><div><dt>Training</dt><dd>${esc(T(it.track).name)}<br><span class="mut" style="font-weight:500">${esc(T(it.track).sub)}</span></dd></div><div><dt>Date</dt><dd>${esc(fDate(it.date))}</dd></div><div><dt>Time</dt><dd>${esc(fTime(it.time))} – ${esc(fTime(endT(it.time,it.dur)))} IST</dd></div><div><dt>Seats</dt><dd>${esc((it.seats||[]).map(lbl).join(', '))}</dd></div><div><dt>Language</dt><dd>${esc(it.lang||'—')}</dd></div><div><dt>Company</dt><dd>${esc(it.company)}</dd></div><div><dt>Contact</dt><dd>${esc(it.contact)}<br><span class="mut" style="font-weight:500">${esc(it.email)}</span></dd></div></dl></div>
+ <div class="bigdisc" style="padding:12px 14px"><p style="font-size:14px"><b style="font-size:15px">Please attend on time.</b> A missed session blocks rebooking for 7 days.</p></div>
+ <div class="btns"><button class="btn pri" id="icsBtn">Download calendar (.ics)</button><button class="btn" id="copyBtn">Copy details</button>${fresh?'<button class="btn" id="again">Done</button>':''}</div><div id="icsOut"></div>`;
+ openOv();
+}
+const icsDt=(date,t)=>{const [y,m,d]=date.split('-').map(Number);const [h,mi]=t.split(':').map(Number);return new Date(Date.UTC(y,m-1,d,h,mi)-330*60000).toISOString().replace(/[-:]/g,'').slice(0,15)+'Z'};
+function icsText(it){
+ const e=x=>String(x).replace(/[\\;,]/g,m=>'\\'+m).replace(/\n/g,'\\n');
+ return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Leadrat CRM//Training Booking//EN','CALSCALE:GREGORIAN','METHOD:PUBLISH','BEGIN:VEVENT',
+ `UID:${it.bid}@leadrat-training`,`DTSTAMP:${new Date().toISOString().replace(/[-:]/g,'').slice(0,15)}Z`,
+ `DTSTART:${icsDt(it.date,it.time)}`,`DTEND:${icsDt(it.date,endT(it.time,it.dur))}`,
+ `SUMMARY:${e('Leadrat '+T(it.track).name)}`,
+ `DESCRIPTION:${e(`${T(it.track).sub}\nBooking ID ${it.bid}\nSeats: ${(it.seats||[]).map(lbl).join(', ')}\nLanguage: ${it.lang||'-'}\nCompany: ${it.company}${it.trainer?'\nTrainer: '+it.trainer:''}\nAttendance is mandatory. A missed session blocks rebooking for 7 days.`)}`,
+ 'BEGIN:VALARM','TRIGGER:-PT30M','ACTION:DISPLAY','DESCRIPTION:Leadrat training starts in 30 minutes','END:VALARM',
+ 'END:VEVENT','END:VCALENDAR'].join('\r\n');
+}
+async function save(filename,data,fallbackEl,fallbackText){
+ if(dl){try{await dl.save({filename,data});return true}catch(err){if(err&&err.code==='declined')return false}}
+ if(fallbackEl&&fallbackText!=null){fallbackEl.innerHTML=`<p class="mut" style="font-size:14px;margin:4px 0 6px">Downloads aren't available in this view. Copy this text into a file named <b>${esc(filename)}</b>:</p><pre class="ics"></pre><button class="btn sm" type="button">Copy text</button>`;fallbackEl.querySelector('pre').textContent=fallbackText;fallbackEl.querySelector('button').onclick=async ev=>{try{await navigator.clipboard.writeText(fallbackText);ev.target.textContent='Copied ✓'}catch{}}}
+ return false;
+}
+function ics(it){if(it)save(`leadrat-training-${it.bid}.ics`,icsText(it),$('#icsOut'),icsText(it))}
+async function copyRcpt(it){
+ if(!it)return;const t=`Leadrat ${T(it.track).name} — Booking ID ${it.bid}\n${fDate(it.date)}, ${fTime(it.time)}–${fTime(endT(it.time,it.dur))} IST\nSeats: ${(it.seats||[]).map(lbl).join(', ')}\nCompany: ${it.company}`;
+ try{await navigator.clipboard.writeText(t);$('#copyBtn').textContent='Copied ✓'}catch{$('#copyBtn').textContent='Copy not allowed'}
+}
+
+/* ---------- section 3: certification ---------- */
+function rCertify(){
+ const done=myItems().filter(i=>i.status==='attended');
+ const url=typeof cfg.academyUrl==='string'&&cfg.academyUrl.startsWith('https://')?cfg.academyUrl:'';
+ const box=$('#certBox');box.classList.toggle('locked',!done.length);
+ const steps=`<div class="r"><b>How certification works</b><ol><li>Attend your live training</li><li>Open the Leadrat Academy Certification Program</li><li>Complete the program</li><li>Your status updates here and your certificate appears below</li></ol></div>`;
+ if(!done.length){box.innerHTML=`<div class="l"><span class="badge b-pend">Locked</span><h3 style="margin-top:12px">Attend your training to unlock certification</h3><p class="mut">Once your trainer marks your live session complete, your Leadrat Academy Certification link appears right here.</p></div>${steps}`;return}
+ const allCert=['admin','user'].every(p=>certState(p).k!=='cp');
+ box.innerHTML=`<div class="l"><span class="badge ${allCert?'b-cd':'b-cp'}">${allCert?'Certification Completed':'Certification Pending'}</span><h3 style="margin-top:12px">Your live training session is complete!</h3><p>To strengthen your understanding of Leadrat CRM and validate your product knowledge, please complete the Leadrat Academy Certification Program.</p>${url?`<a class="btn pri" href="${esc(url)}" target="_blank" rel="noopener">Start the Academy Certification →</a>`:'<span class="badge b-cp">Certification link coming soon — your trainer will add it here</span>'}</div>${steps}`;
+}
+
+/* ---------- section 4: certificates ---------- */
+async function drawCert(c){
+ const key=c.cid+'|'+c.name+'|'+c.company+'|'+c.issued+'|'+c.program;if(certImg.has(key))return certImg.get(key);
+ try{await Promise.all(['700 80px Outfit','600 40px Outfit','500 26px "Plus Jakarta Sans"'].map(f=>document.fonts.load(f)))}catch{}
+ const W=2000,H=1414,cv=document.createElement('canvas');cv.width=W;cv.height=H;const x=cv.getContext('2d');
+ x.fillStyle='#ffffff';x.fillRect(0,0,W,H);
+ x.fillStyle='#0e3b34';x.fillRect(0,0,W,22);x.fillRect(0,H-22,W,22);
+ x.strokeStyle='#5dc5ae';x.lineWidth=4;x.strokeRect(60,60,W-120,H-120);
+ x.strokeStyle='#dbe8e4';x.lineWidth=2;x.strokeRect(80,80,W-160,H-160);
+ x.fillStyle='#5dc5ae';x.globalAlpha=.08;x.beginPath();x.arc(W-60,H-60,520,0,7);x.fill();x.beginPath();x.arc(60,60,340,0,7);x.fill();x.globalAlpha=1;
+ const img=new Image();img.src=LOGO_SRC;try{await img.decode()}catch{}
+ const lh=76,lw=lh*348/78;try{x.drawImage(img,(W-lw)/2,150,lw,lh)}catch{}
+ x.textAlign='center';x.textBaseline='alphabetic';
+ x.fillStyle='#11806a';x.font='600 30px "Plus Jakarta Sans",sans-serif';x.fillText('LEADRAT ACADEMY CERTIFICATION PROGRAM',W/2,320);
+ x.fillStyle='#0f2a25';x.font='700 92px Outfit,sans-serif';x.fillText('Certificate of Completion',W/2,450);
+ x.fillStyle='#5b706b';x.font='500 32px "Plus Jakarta Sans",sans-serif';x.fillText('This is to certify that',W/2,550);
+ let fs=104;x.font=`700 ${fs}px Outfit,sans-serif`;while(x.measureText(c.name).width>W-400&&fs>48){fs-=4;x.font=`700 ${fs}px Outfit,sans-serif`}
+ x.fillStyle='#0e3b34';x.fillText(c.name,W/2,680);
+ x.strokeStyle='#5dc5ae';x.lineWidth=3;x.beginPath();x.moveTo(W/2-420,715);x.lineTo(W/2+420,715);x.stroke();
+ x.fillStyle='#0f2a25';x.font='600 40px Outfit,sans-serif';x.fillText(c.company||'',W/2,790);
+ x.fillStyle='#3d524d';x.font='500 32px "Plus Jakarta Sans",sans-serif';
+ x.fillText(`has successfully completed ${PROG[c.program]||'Training'} and the`,W/2,880);
+ x.fillText('Leadrat Academy Certification Program for Leadrat CRM.',W/2,928);
+ const col=(cx,top,bot)=>{x.strokeStyle='#0f2a25';x.lineWidth=2;x.beginPath();x.moveTo(cx-220,1110);x.lineTo(cx+220,1110);x.stroke();x.fillStyle='#0f2a25';x.font='600 34px Outfit,sans-serif';x.fillText(top,cx,1090);x.fillStyle='#5b706b';x.font='500 24px "Plus Jakarta Sans",sans-serif';x.fillText(bot,cx,1150)};
+ col(520,fDate(c.issued),'Date of issue');col(W-520,'Leadrat Training Team','Authorised by');
+ x.save();x.translate(W/2,1110);x.fillStyle='#5dc5ae';x.beginPath();for(let i=0;i<24;i++){const a=i*Math.PI/12,r=i%2?78:92;x.lineTo(Math.cos(a)*r,Math.sin(a)*r)}x.closePath();x.fill();
+ x.fillStyle='#0e3b34';x.beginPath();x.arc(0,0,62,0,7);x.fill();x.fillStyle='#fff';x.font='700 26px Outfit,sans-serif';x.fillText('CERTIFIED',0,10);x.restore();
+ x.fillStyle='#5b706b';x.font='500 22px "Plus Jakarta Sans",sans-serif';x.fillText(`Certificate ID: ${c.cid}`,W/2,H-120);
+ const blob=await new Promise(r=>cv.toBlob(r,'image/png'));
+ const out={blob,url:blob?URL.createObjectURL(blob):cv.toDataURL('image/png')};certImg.set(key,out);return out;
+}
+function liUrl(c){const d=pd(c.issued);return 'https://www.linkedin.com/profile/add?startTask=CERTIFICATION_NAME&name='+encodeURIComponent(`Leadrat CRM – ${PROG[c.program]||'Training'} Certification`)+'&organizationName=Leadrat&issueYear='+d.getFullYear()+'&issueMonth='+(d.getMonth()+1)+'&certId='+encodeURIComponent(c.cid)}
+function rCerts(){
+ const cs=myCerts().sort((a,b)=>b.issued.localeCompare(a.issued));
+ const pending=['admin','user'].filter(p=>certState(p).k==='cp');
+ if(!cs.length){$('#certs').innerHTML=`<div class="card cempty">${MEDAL}<div><b>${pending.length?'Certification pending':'No certificates yet'}</b><span class="mut">${pending.length?'Finish the Leadrat Academy Certification Program — your certificate appears here automatically once it\'s recorded.':'Complete your training and the Academy program to earn your Leadrat CRM certificate.'}</span></div></div>`;return}
+ const sig=cs.map(c=>c.cid+c.name+c.issued).join();if($('#certs').dataset.sig===sig)return;$('#certs').dataset.sig=sig;
+ $('#certs').innerHTML=cs.map(c=>`<div class="card cc" data-c="${esc(c.cid)}"><div class="pv"><img alt="Certificate of Completion for ${esc(c.name)}" width="2000" height="1414"></div><div class="info"><span class="badge b-cd">Certification Completed</span><h3>${esc(PROG[c.program]||'Training')} certificate</h3><dl><dt>Awarded to</dt><dd>${esc(c.name)}</dd><dt>Company</dt><dd>${esc(c.company)}</dd><dt>Issued</dt><dd>${esc(fDate(c.issued))}</dd><dt>Certificate ID</dt><dd>${esc(c.cid)}</dd></dl><div class="btns"><button class="btn pri" data-dl>Download certificate (PNG)</button><a class="btn" href="${esc(liUrl(c))}" target="_blank" rel="noopener">Add to LinkedIn profile</a><button class="btn" data-sh>Copy share text</button></div><div data-fb></div></div></div>`).join('');
+ for(const c of cs)drawCert(c).then(o=>{const el=document.querySelector(`.cc[data-c="${CSS.escape(c.cid)}"] img`);if(el)el.src=o.url});
+}
+$('#certs').addEventListener('click',async e=>{
+ const card=e.target.closest('.cc');if(!card)return;const c=myCerts().find(x=>x.cid===card.dataset.c);if(!c)return;
+ if(e.target.closest('[data-dl]')){const o=await drawCert(c);const ok=o.blob&&await save(`Leadrat-Certificate-${c.cid}.png`,o.blob,null,null);if(!ok&&!dl)card.querySelector('[data-fb]').innerHTML='<p class="mut" style="font-size:14px;margin:0">Downloads aren\'t available in this view — right-click (or long-press) the certificate and choose “Save image”.</p>'}
+ if(e.target.closest('[data-sh]')){const t=`I've completed ${PROG[c.program]} and the Leadrat Academy Certification Program for Leadrat CRM! 🎓 Certificate ID: ${c.cid}`;try{await navigator.clipboard.writeText(t);e.target.textContent='Copied ✓'}catch{e.target.textContent='Copy not allowed'}}
+});
+
+/* ---------- admin ---------- */
+$('#cTrack').innerHTML=TRACKS.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('');
+$('#cDate').value=today();
+$('#cTrack').onchange=()=>{const t=T($('#cTrack').value);$('#cDur').value=t.dur;$('#cDur').disabled=t.id==='user';$('#cCap').value=t.id==='user'?20:10};
+$('#adminBtn').onclick=()=>{adminOpen=!adminOpen;$('#admin').classList.toggle('hide',!adminOpen);$('#adminBtn').setAttribute('aria-pressed',String(adminOpen));if(adminOpen){rAdmin();$('#admin').scrollIntoView({behavior:'smooth'})}};
+const allBookings=()=>accounts.flatMap(a=>Object.values(a.items||{}).filter(b=>b&&b.bid).map(b=>({...b,uid:a.uid})));
+const byBid=()=>{const m=new Map();for(const b of allBookings())m.set(b.bid,b);return m};
+function rAdmin(){
+ if(document.activeElement&&document.activeElement.matches('#admin input:not([type=search]),#admin form select'))return;
+ const up=list().filter(s=>!isPast(s)),bk=allBookings();
+ const seatsUp=up.reduce((a,s)=>a+(+s.cap||0),0),bookedUp=up.reduce((a,s)=>a+((+s.cap||0)-left(s)),0);
+ const certN=accounts.reduce((a,x)=>a+Object.values(x.certs||{}).filter(c=>c&&c.status!=='revoked').length,0);
+ $('#stats').innerHTML=[[accounts.length,'Client accounts'],[`${bookedUp} / ${seatsUp}`,'Upcoming seats booked'],[bk.filter(b=>b.status==='attended').length,'Sessions attended'],[bk.filter(b=>b.status==='noshow').length,'No-shows'],[certN,'Certificates issued']].map(([a,b])=>`<div><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join('');
+ if(document.activeElement!==$('#acUrl'))$('#acUrl').value=cfg.academyUrl||'';
+ rAccounts();
+ const rg=$('#sRange').value,ft=$('#sTrack').value,bm=byBid(),lim=rg==='7'?addD(today(),7):rg==='30'?addD(today(),30):'9999';
+ const ss=list().filter(s=>(!ft||s.track===ft)&&(rg==='past'?isPast(s):!isPast(s)&&s.date<=lim)).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
+ let h='',cur='';
+ for(const s of ss){
+  if(s.date!==cur){cur=s.date;h+=`<div class="dhdr">${esc(fDate(s.date))}</div>`}
+  const tk=taken(s.id),n=(+s.cap||0)-left(s),pct=s.cap?Math.round(n/s.cap*100):0,open=openSeatsOf.has(s.id);
+  h+=`<div class="srow" data-s="${esc(s.id)}"><div class="srow-h"><div><b>${esc(range(s))}</b> · ${esc(T(s.track).name)}${s.status==='closed'?'<span class="closed">Closed</span>':''}<div class="mut" style="font-size:14px">${s.trainer?'Trainer '+esc(s.trainer):'No trainer set'}</div></div>
+  <div><span style="font-size:14px"><b>${n}</b> of ${esc(s.cap)} booked</span><div class="meter"><i style="width:${pct}%"></i></div></div>
+  <div class="acts"><label class="mut" style="font-size:13px;font-weight:600">Cap <input type="number" min="1" max="60" value="${esc(s.cap)}" data-cap aria-label="Capacity"></label><button class="btn sm" data-a="seats" aria-expanded="${open}">${open?'Hide seats':'Seats'}</button><button class="btn sm" data-a="toggle">${s.status==='closed'?'Reopen':'Close'}</button>${tk.size?'':'<button class="btn sm" data-a="del">Delete</button>'}</div></div>`;
+  if(open){let d='';for(let k=1;k<=(+s.cap||0);k++){const st=tk.get(k),b=st&&bm.get(st.bid);
+   d+=st?`<div class="sd bk"><b>${lbl(k)} · ${esc(b?b.company:'Booked')}</b><span class="mut">${b?esc(b.contact)+' · '+esc(b.email)+(b.lang?' · '+esc(b.lang):''):''}</span><span class="mut">${esc(st.bid)}</span><button class="btn sm" data-rel="${k}">Release seat</button></div>`:`<div class="sd"><b>${lbl(k)}</b><span class="mut">Available</span></div>`}
+   h+=`<div class="sdet">${d}</div>`}
+  h+='</div>';
+ }
+ $('#aSessions').innerHTML=h||'<div class="empty">No sessions in this range.</div>';
+}
+function rAccounts(){
+ const q=$('#aSearch').value.trim().toLowerCase();
+ const rows=accounts.filter(a=>{if(!q)return true;const p=a.profile||{};return [p.company,p.contact,p.email,p.lang,...Object.keys(a.items||{})].join(' ').toLowerCase().includes(q)}).sort((a,b)=>String(a.profile?.company||'').localeCompare(String(b.profile?.company||'')));
+ $('#accounts').innerHTML=rows.map(a=>{const p=a.profile||{},its=Object.values(a.items||{}).filter(b=>b&&b.bid).sort((x,y)=>(x.date+x.time).localeCompare(y.date+y.time)),open=openAcc.has(a.uid);
+  const badges=TRACKS.map(t=>{const st=trackState(t.id,its);return `<span class="badge ${{pend:'b-pend',sch:'b-sch',done:'b-done',miss:'b-miss'}[st.k]}" title="${esc(t.name)}: ${esc(st.label)}">${esc(t.short)}</span>`}).join('');
+  const certs=Object.values(a.certs||{}).filter(c=>c&&c.cid&&c.status!=='revoked');
+  return `<div class="acc" data-u="${esc(a.uid)}"><div class="acc-h"><div><b>${esc(p.company||'Unnamed client')}</b><div class="mut" style="font-size:14px">${esc(p.contact||'')} · ${esc(p.email||'')}${p.lang?' · '+esc(p.lang):''}</div></div><div class="acts">${badges}${certs.length?`<span class="badge b-cd">${certs.length} cert${certs.length>1?'s':''}</span>`:''}<button class="btn sm" data-a="open" aria-expanded="${open}">${open?'Close':'Manage'}</button></div></div>
+  ${open?`<div class="acc-b">${its.map(b=>`<div class="brow" data-b="${esc(b.bid)}"><div><b>${esc(T(b.track).name)}</b> · ${esc(b.bid)}<div class="mut">${esc(fDate(b.date))} · ${esc(fTime(b.time))} · Seats ${esc((b.seats||[]).map(lbl).join(', ')||'—')}${b.lang?' · Language: '+esc(b.lang):''}${b.trainees?' · '+esc(b.trainees):''}</div></div><div><span class="badge ${{confirmed:'b-sch',attended:'b-done',noshow:'b-miss',cancelled:'b-pend'}[b.status]||'b-pend'}">${esc({confirmed:'Scheduled',attended:'Attended',noshow:'No-show',cancelled:'Cancelled'}[b.status]||b.status)}</span></div><div class="acts">${b.status!=='attended'?'<button class="btn sm" data-a="att">Mark attended</button>':''}${b.status!=='noshow'?'<button class="btn sm" data-a="ns">Mark no-show</button>':''}${b.status==='confirmed'?'<button class="btn sm" data-a="cancel">Cancel</button>':''}</div></div>`).join('')||'<span class="mut">No bookings.</span>'}
+   ${certs.map(c=>`<div class="brow" data-c="${esc(c.cid)}"><div><b>${esc(PROG[c.program]||c.program)} certificate</b> · ${esc(c.cid)}<div class="mut">${esc(c.name)} · issued ${esc(fDate(c.issued))}</div></div><div><span class="badge b-cd">Issued</span></div><div class="acts"><button class="btn sm" data-a="revoke">Revoke</button></div></div>`).join('')}
+   <form class="issue" data-issue><label class="f">Certificate for<select name="prog"><option value="admin">Admin Training</option><option value="user">User Training</option></select></label><label class="f">Name on certificate<input name="name" required maxlength="80" value="${esc(p.contact||'')}"></label><label class="f">Issue date<input name="date" type="date" required value="${today()}"></label><button class="btn pri" type="submit">Mark certified &amp; issue</button></form>
+  </div>`:''}</div>`}).join('')||'<div class="empty">No client accounts yet. They appear when a client makes their first booking.</div>';
+}
+$('#aSearch').oninput=rAccounts;$('#sRange').onchange=rAdmin;$('#sTrack').onchange=rAdmin;
+$('#sTrack').innerHTML+=TRACKS.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('');
+const armed=new WeakSet();
+function arm(btn,txt){if(armed.has(btn))return true;armed.add(btn);btn.textContent=txt;setTimeout(()=>armed.delete(btn),4000);return false}
+const acc=u=>accounts.find(a=>a.uid===u);
+async function setItem(u,bid,patch){const a=acc(u);const it=a&&a.items[bid];if(!it)return;await db.doc('bookings/'+u).update({items:{[bid]:{...it,...patch}}})}
+async function freeSeats(b){for(const n of b.seats||[]){const st=taken(b.sid).get(n);if(st&&st.bid===b.bid)await db.doc(`seats/${b.sid}--${n}`).delete()}}
+$('#accounts').addEventListener('click',async e=>{
+ const box=e.target.closest('.acc');if(!box)return;const u=box.dataset.u,ab=e.target.closest('[data-a]'),a=ab?.dataset.a;if(!a)return;
+ if(a==='open'){openAcc.has(u)?openAcc.delete(u):openAcc.add(u);rAccounts();return}
+ try{
+  const row=e.target.closest('.brow');
+  if(row&&row.dataset.b){const b={...acc(u).items[row.dataset.b],uid:u};
+   if(a==='att'){await setItem(u,b.bid,{status:'attended',marked:Date.now()});$('#bMsg').textContent=`${b.bid} marked attended — certification unlocked for ${b.company}.`}
+   if(a==='ns'){if(!arm(ab,'Confirm no-show?'))return;await setItem(u,b.bid,{status:'noshow',marked:Date.now()});$('#bMsg').textContent=`${b.bid} marked no-show — rebooking locked until ${fDate(addD(b.date,7))}.`}
+   if(a==='cancel'){if(!arm(ab,'Confirm cancel?'))return;await freeSeats(b);await setItem(u,b.bid,{status:'cancelled'});$('#bMsg').textContent=`Cancelled ${b.bid} and released its seats.`}}
+  if(row&&row.dataset.c&&a==='revoke'){if(!arm(ab,'Confirm revoke?'))return;const c=acc(u).certs[row.dataset.c];await db.doc('bookings/'+u).update({certs:{[c.cid]:{...c,status:'revoked'}}});$('#bMsg').textContent=`Revoked ${c.cid}.`}
+ }catch(err){$('#bMsg').textContent='Could not save: '+(err?.message||'error')}
+});
+$('#accounts').addEventListener('submit',async e=>{
+ const f=e.target.closest('[data-issue]');if(!f)return;e.preventDefault();
+ const u=f.closest('.acc').dataset.u,a=acc(u),fd=new FormData(f);
+ const name=String(fd.get('name')||'').trim(),program=fd.get('prog'),issued=fd.get('date');if(!name||!issued)return;
+ const c={cid:rid('LRC-',8),name,company:a.profile?.company||'',program,issued,status:'issued',at:Date.now()};
+ try{await db.doc('bookings/'+u).update({certs:{[c.cid]:c}});$('#bMsg').textContent=`Issued ${c.cid} to ${name}. It now shows on the client's dashboard.`}catch(err){$('#bMsg').textContent='Could not issue: '+(err?.message||'error')}
+});
+$('#csvBtn').onclick=async()=>{
+ const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"',bk=allBookings();
+ const t=[['Booking ID','Company','Contact','Email','Language','Training','Date','Time','Seats','Status','Attendees','Focus'].join(',')].concat(bk.map(b=>[b.bid,b.company,b.contact,b.email,b.lang,T(b.track).name,b.date,b.time,(b.seats||[]).map(lbl).join(' '),b.status,b.trainees,b.focus].map(q).join(','))).join('\n');
+ try{await navigator.clipboard.writeText(t);$('#bMsg').textContent=`Copied ${bk.length} bookings as CSV.`}catch{$('#bMsg').textContent='Clipboard not allowed in this view.'}
+};
+$('#setForm').addEventListener('submit',async e=>{
+ e.preventDefault();const v=$('#acUrl').value.trim();
+ if(!/^https:\/\//.test(v)){$('#sMsg').textContent='Use a full https:// link.';return}
+ try{await db.doc('config/settings').set({...cfg,academyUrl:v});$('#sMsg').textContent='Saved. Clients with completed training now see this link.';$('#acUrl').blur()}catch(err){$('#sMsg').textContent='Could not save: '+(err?.message||'error')}
+});
+$('#aSessions').addEventListener('click',async e=>{
+ const row=e.target.closest('.srow');if(!row)return;const s=sessions.get(row.dataset.s);if(!s)return;
+ const ab=e.target.closest('[data-a]'),a=ab?.dataset.a,rel=e.target.closest('[data-rel]');
+ try{
+  if(a==='seats'){openSeatsOf.has(s.id)?openSeatsOf.delete(s.id):openSeatsOf.add(s.id);rAdmin()}
+  if(a==='toggle')await db.doc('sessions/'+s.id).update({status:s.status==='closed'?'open':'closed'});
+  if(a==='del'){if(!arm(ab,'Confirm delete?'))return;await db.doc('sessions/'+s.id).delete()}
+  if(rel){if(!arm(rel,'Confirm release?'))return;const n=+rel.dataset.rel,st=taken(s.id).get(n);
+   await db.doc(`seats/${s.id}--${n}`).delete();
+   const b=st&&byBid().get(st.bid);if(b){const ns=(b.seats||[]).filter(x=>x!==n);await setItem(b.uid,b.bid,{seats:ns,status:ns.length?b.status:'cancelled'})}
+   $('#cMsg').textContent=`Released ${lbl(n)}.`}
+ }catch(err){$('#cMsg').textContent='Could not save: '+(err?.message||'error')}
+});
+$('#aSessions').addEventListener('change',async e=>{
+ if(!e.target.matches('[data-cap]'))return;const s=sessions.get(e.target.closest('.srow').dataset.s);if(!s)return;
+ const v=Math.max(1,Math.min(60,Math.round(+e.target.value||1))),hi=Math.max(0,...taken(s.id).keys());
+ if(v<hi){$('#cMsg').textContent=`Seat ${lbl(hi)} is booked — capacity can't go below ${hi}.`;e.target.value=s.cap;return}
+ try{await db.doc('sessions/'+s.id).update({cap:v});$('#cMsg').textContent='Capacity updated.';e.target.blur()}catch{$('#cMsg').textContent='Could not save capacity.'}
+});
+$('#cForm').addEventListener('submit',async e=>{
+ e.preventDefault();if(!db)return;
+ const tr=$('#cTrack').value,d0=$('#cDate').value,t=$('#cTime').value,dur=tr==='user'?45:+$('#cDur').value,cap=+$('#cCap').value,trainer=$('#cTrainer').value.trim(),rep=Math.max(1,Math.min(30,+$('#cRep').value||1)),wk=$('#cWk').checked;
+ if(!d0||!t||!cap){$('#cMsg').textContent='Fill date, time and capacity.';return}
+ let made=0,skip=0,d=d0,i=0;$('#cMsg').textContent='Creating…';
+ try{while(made+skip<rep&&i<rep*3){const dw=pd(d).getDay();if(!(wk&&(dw===0||dw===6))){const id=`${d}-${tr}-${t.replace(':','')}`;
+   if(sessions.has(id))skip++;else{await db.doc('sessions/'+id).set({track:tr,date:d,time:t,dur,cap,trainer,status:'open',created:Date.now()});made++}}
+   d=addD(d,1);i++}
+  $('#cMsg').textContent=`Created ${made} session${made===1?'':'s'}${skip?`, skipped ${skip} that already existed`:''}.`}
+ catch(err){$('#cMsg').textContent=err?.code==='invalid_argument'?'Only editors can create sessions.':'Could not create: '+(err?.message||'error')}
+});
+
+/* ---------- data ---------- */
+function validateSel(){
+ const s=sessions.get(S.sid);if(!s)return;const tk=taken(s.id);
+ const lost=S.sel.filter(n=>tk.has(n)||n>s.cap);
+ if(lost.length){S.sel=S.sel.filter(n=>!lost.includes(n));toast=`${lost.map(lbl).join(', ')} ${lost.length>1?'were':'was'} just booked by another client. Pick another seat.`}
+}
+function synced(){live(true,'Live · '+new Date().toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}))}
+(async()=>{
+ const timer=setTimeout(()=>{if(!gotSessions){live(false,'Offline');$('#dtArea').innerHTML='<div class="empty">The booking database can\'t be reached yet. Keep this page open — it will update on its own.</div>'}},10000);
+ db=await claude.use('db');
+ if(!db){clearTimeout(timer);live(false,'Unavailable');$('#dtArea').innerHTML='<div class="empty">Live booking isn\'t available in this view. Open the shared link while signed in.</div>';return}
+ db.collection('sessions').onSnapshot(snap=>{
+  sessions.clear();for(const d of snap.docs){const x=d.data();if(x&&x.date&&x.time&&x.track)sessions.set(d.id,{...x,id:d.id})}
+  gotSessions=true;if(!snap.metadata.fromCache){clearTimeout(timer);synced()}
+  validateSel();rAll();
+ },()=>{clearTimeout(timer);live(false,'Disconnected');$('#dtArea').innerHTML='<div class="empty">Lost connection to the booking database. Reload the page to reconnect.</div>'});
+ db.collection('seats').onSnapshot(snap=>{
+  seats.clear();for(const d of snap.docs){const x=d.data();if(x&&x.bid&&x.sid){if(!seats.has(x.sid))seats.set(x.sid,new Map());seats.get(x.sid).set(+x.n,x)}}
+  if(!snap.metadata.fromCache)synced();validateSel();if(gotSessions){rDT();rGrid();if(adminOpen)rAdmin()}
+ },()=>live(false,'Disconnected'));
+ db.doc('config/settings').onSnapshot(snap=>{cfg=snap.exists?{...snap.data()}:{};rCertify();if(adminOpen)rAdmin()},()=>{});
+ user=await claude.use('user');
+ uid=user?await user.id():null;
+ isAdmin=user?!!(await user.canEdit()):false;
+ canWrite=user?await user.can('data.write'):null;
+ if(canWrite===false)notice('You can view this dashboard, but your access doesn\'t allow booking. Ask your Leadrat contact for access.');
+ else if(!uid)notice('Sign in to book training and track your certification.');
+ if(isAdmin){$('#adminBtn').classList.remove('hide');
+  db.collection('bookings').onSnapshot(snap=>{accounts=snap.docs.map(d=>{const x=d.data()||{};return{uid:d.id,profile:x.profile||null,items:x.items||{},certs:x.certs||{}}});if(adminOpen)rAdmin()},()=>{});
+ }
+ if(uid)db.doc('bookings/'+uid).onSnapshot(snap=>{const x=snap.exists?snap.data()||{}:{};me={profile:x.profile||null,items:{...(x.items||{})},certs:{...(x.certs||{})}};if(gotSessions)rAll();else{rBoard();rCertify();rCerts()}},()=>{});
+ dl=await claude.use('downloads');
+})();
+setInterval(()=>{if(gotSessions&&!sheetOpen)rAll()},60000);
+rBoard();rTracks();rGrid();rCertify();rCerts();
+}
+}

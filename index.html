@@ -4,28 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Leadrat Training Booking</title>
-  <style>
-    html, body { margin: 0; height: 100%; }
-    iframe { border: none; width: 100%; height: 100%; display: block; }
-    .msg { display: flex; align-items: center; justify-content: center; height: 100%; padding: 24px; box-sizing: border-box; text-align: center; font-family: system-ui, sans-serif; color: #333; }
-  </style>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
 </head>
 <body>
-  <script>
-    // Paste the Apps Script Web app URL here (Deploy > Manage deployments > Web app URL).
-    var WEB_APP_URL = "";
-
-    if (WEB_APP_URL.indexOf("https://script.google.com/") === 0) {
-      var frame = document.createElement("iframe");
-      frame.title = "Leadrat Training Booking";
-      frame.src = WEB_APP_URL + location.search; // passes ?admin=1 through
-      document.body.appendChild(frame);
-    } else {
-      var div = document.createElement("div");
-      div.className = "msg";
-      div.textContent = "The booking page isn't linked yet. Add the Apps Script Web app URL to WEB_APP_URL in index.html.";
-      document.body.appendChild(div);
-    }
-  </script>
+  <div id="root"></div>
+  <script type="module" src="/src/main.jsx"></script>
 </body>
 </html>
