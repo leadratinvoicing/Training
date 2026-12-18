@@ -7,7 +7,7 @@ All results go into a Google Sheet that only you, and anyone you share it with, 
 1. Go to sheets.new and name the Sheet **Leadrat Training Bookings**.
 2. In the Sheet, open **Extensions › Apps Script**.
 3. Delete everything in `Code.gs` and paste in the contents of **Code.gs** from this folder.
-4. Click **+ › HTML** next to *Files* and name the new file `Index` (exactly that, without .html). Delete its contents and paste in all of **Index.html**.
+4. Click **+ › HTML** next to *Files* and name the new file `Index` (exactly that, without .html). Delete its contents and paste in all of **AppsScript-Index.html**.
 5. Click **Save** (the disk icon).
 
 ## 2. Run setup once
