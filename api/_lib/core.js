@@ -13,6 +13,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 const TZ = 'Asia/Kolkata';
 const SESSION_HOURS = 12;
+const LOGIN_DELAY_MS = 800; // slows down password guessing
 const MAXSEATS = { p1: 5, p2: 5, p3: 5, user: 10 };
 const TRACKS = ['p1', 'p2', 'p3', 'user'];
 
@@ -53,6 +54,14 @@ function isAdmin(tok) {
   try { const p = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')); return p.r === 'admin' && +p.exp > Date.now(); } catch (e) { return false; }
 }
 const SESSION_EXPIRED = 'Your trainer session has expired. Please sign in again.';
+
+/* Brute-force protection: failed sign-ins are counted per client IP (stored hashed).
+   LOGIN_MAX_FAILS failures within LOGIN_WINDOW_MS lock that IP out for LOGIN_LOCK_MS. */
+const LOGIN_MAX_FAILS = 5;
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_LOCK_MS = 15 * 60 * 1000;
+function ipKey(ip) { return createHash('sha256').update('lr-ip|' + String(ip || 'unknown')).digest('hex').slice(0, 40); }
+function lockMsg(until) { const m = Math.max(1, Math.ceil((until - Date.now()) / 60000)); return 'Too many attempts, try again in ' + m + ' minute' + (m === 1 ? '' : 's') + '.'; }
 function seatsOf(b) { return String(b.seats || '').split(',').map(Number).filter((n) => n > 0); }
 
 function sessOut(s) { return { id: s.id, track: s.track, date: s.date, time: s.time, dur: +s.dur || 60, cap: +s.cap || 0, trainer: s.trainer, status: s.status || 'open' }; }
@@ -129,10 +138,25 @@ export function createCore(store) {
     return out;
   }
 
-  async function api_login(pw) {
+  /** Trainer sign-in. ip is set by api/rpc.js from the request, never by the browser. */
+  async function api_login(pw, ip) {
     if (!process.env.ADMIN_PASSWORD) throw new Error('Trainer password is not set up. Add ADMIN_PASSWORD in the Vercel project settings.');
-    if (!checkPassword(pw)) { await new Promise((r) => setTimeout(r, 800)); return { ok: false }; }
-    return Object.assign({ ok: true }, issueSession());
+    const key = ipKey(ip), now = Date.now();
+    const att = store.attempts || null;
+    let rec = att ? (await att.get(key)) || null : null;
+    if (rec && +rec.lockedUntil > now) return { ok: false, locked: true, msg: lockMsg(+rec.lockedUntil), retryAt: +rec.lockedUntil };
+    if (checkPassword(pw)) {
+      if (att && rec) await att.del(key);
+      return Object.assign({ ok: true }, issueSession());
+    }
+    await new Promise((r) => setTimeout(r, LOGIN_DELAY_MS));
+    if (!rec || now - (+rec.first || 0) > LOGIN_WINDOW_MS || +rec.lockedUntil) rec = { fails: 0, first: now, lockedUntil: 0 };
+    rec.fails += 1;
+    if (rec.fails >= LOGIN_MAX_FAILS) rec.lockedUntil = now + LOGIN_LOCK_MS;
+    if (att) await att.set(key, rec);
+    if (rec.lockedUntil) return { ok: false, locked: true, msg: lockMsg(rec.lockedUntil), retryAt: rec.lockedUntil };
+    const left = LOGIN_MAX_FAILS - rec.fails;
+    return { ok: false, msg: 'Wrong password. ' + left + ' attempt' + (left === 1 ? '' : 's') + ' left before a 15-minute lock.' };
   }
 
   /** Is this trainer session token still valid? */

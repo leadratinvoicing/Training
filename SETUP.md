@@ -32,13 +32,26 @@ The first time the page loads, it creates a starter schedule for the next 45 day
 
 Until the Firebase settings are in place, the page shows a "Storage not connected" banner.
 
+## Pages
+
+| Address | What it shows |
+| --- | --- |
+| `/` | Trainer sign-in first, with **Continue as client** for clients. A trainer who is already signed in goes straight to `/admin`. |
+| `/book` | The client booking page (no password needed) |
+| `/admin/login` | Trainer sign-in (same page as `/`) |
+| `/admin` | Trainer admin. Opens only with a valid trainer session, otherwise it sends you to sign in. |
+| anything else | A 404 "Page not found" page |
+
+Old links with `?admin=1` still go to `/admin`.
+
 ## Trainers
 
-Open `/admin` on the site (for example `https://your-site.vercel.app/admin`; `?admin=1` also works) and enter the trainer password (`ADMIN_PASSWORD`). From there you can mark attendance, issue certificates, set the Academy link and manage sessions.
+Open the site and sign in with the trainer password (`ADMIN_PASSWORD`). From `/admin` you can mark attendance, issue certificates, set the Academy link and manage sessions. **Sign out** ends the session on that device.
 
-- The password is checked on the server. The browser keeps only a signed session token, which expires after 12 hours.
-- **Sign out** in the top bar ends the session on that device.
-- Changing `ADMIN_PASSWORD` in Vercel (and redeploying) signs every trainer out. To sign everyone out without changing the password, set or change the optional `ADMIN_SESSION_SECRET`.
+How sign-in is protected:
+- The browser never stores the password, only a signed session token that expires after 12 hours. Changing `ADMIN_PASSWORD` in Vercel signs every trainer out.
+- After 5 wrong passwords within 15 minutes, that IP address is locked out for 15 minutes ("Too many attempts, try again in N minutes"). Failed attempts are kept in the Firestore collection `loginAttempts` (IP addresses are stored hashed). A successful sign-in clears them.
+- Every trainer action is checked on the server against the session token.
 
 ## Local development
 
@@ -57,3 +70,4 @@ vercel dev
 - `bookings/{bookingId}`: bookings, with the browser token of the client who booked
 - `certificates/{certificateId}`: issued certificates
 - `settings/config`: Academy link; `settings/meta`: write marker that serializes transactions
+- `loginAttempts/{hashed IP}`: failed trainer sign-ins, for the lockout

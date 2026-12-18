@@ -54,7 +54,7 @@ window.claude = (function () {
 
   async function admin(action, payload) {
     var r = await run('api_admin', pw || '', action, payload);
-    if (r && r.code === 'session') { clearSession(); alert(r.error); location.href = '/admin'; }
+    if (r && r.code === 'session') { clearSession(); alert(r.error); location.href = LOGIN; }
     if (r && r.error) throw { code: 'invalid_argument', message: r.error };
     return r;
   }
@@ -86,41 +86,23 @@ window.claude = (function () {
     book: async function (p) { var r = await run('api_book', token, p); await refresh(); return r; }
   };
 
-  /* Trainer sign-in: open /admin (or any page with ?admin=1). A valid saved session signs in automatically. */
+  /* Trainer mode: the /admin route (AdminGate) has already checked the session; here a saved,
+     still-valid session turns on the trainer tools. Signing in happens on /admin/login. */
+  var LOGIN = '/admin/login?next=' + encodeURIComponent('/admin');
+  var onAdminRoute = /^\/admin\/?$/.test(location.pathname);
   var adminReady = new Promise(function (resolve) {
-    var wants = false;
-    try { wants = /^\/admin\/?$/.test(location.pathname) || new URLSearchParams(location.search).has('admin'); } catch (e) {}
-    if (pw) return run('api_session', pw).then(function (r) {
+    if (!pw) { if (onAdminRoute) location.replace(LOGIN); return resolve(false); }
+    run('api_session', pw).then(function (r) {
       if (r && r.ok) return resolve(true);
-      clearSession(); if (wants) ask(resolve); else resolve(false);
+      clearSession(); if (onAdminRoute) location.replace(LOGIN); resolve(false);
     }, function () { resolve(false); });
-    if (wants) ask(resolve); else resolve(false);
   });
-  function ask(resolve) {
-    var show = function () {
-      var o = document.createElement('div');
-      o.className = 'ov'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.style.zIndex = 60;
-      o.innerHTML = '<form class="dlg" style="width:min(440px,100%)"><div class="dlg-h"><h2>Trainer admin sign in</h2></div><div class="dlg-b"><p class="mut" style="margin:0">Enter the trainer password to manage sessions, attendance and certificates. You stay signed in on this device for 12 hours.</p><label class="f">Admin password<input type="password" required autocomplete="current-password"></label><p class="err" role="alert"></p><div class="btns"><button class="btn pri" type="submit">Sign in</button><button class="btn" type="button">Continue as client</button></div></div></form>';
-      document.body.appendChild(o);
-      var inp = o.querySelector('input'), err = o.querySelector('.err'); inp.focus();
-      o.querySelector('button[type=button]').onclick = function () { o.remove(); resolve(false); };
-      o.querySelector('form').onsubmit = function (e) {
-        e.preventDefault(); err.textContent = 'Checking…';
-        run('api_login', inp.value).then(function (r) {
-          if (!r || !r.ok || !r.token) { err.textContent = 'Wrong password.'; inp.select(); return; }
-          saveSession(r);
-          o.remove(); resolve(true); refresh();
-        }, function (x) { err.textContent = (x && x.message && /password is not set up/.test(x.message)) ? x.message : 'Could not reach the server. Try again.'; });
-      };
-    };
-    if (document.body) show(); else document.addEventListener('DOMContentLoaded', show);
-  }
   var user = {
     id: async function () { return token; },
     canEdit: function () { return adminReady; },
     can: async function () { return true; },
     isOwner: async function () { return false; },
-    signOut: function () { clearSession(); location.href = '/'; }
+    signOut: function () { clearSession(); location.href = '/admin/login'; }
   };
   var downloads = {
     save: async function (o) {

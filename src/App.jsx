@@ -1,39 +1,21 @@
-import { useEffect, useState } from 'react';
-import markup from './legacy/markup.html?raw';
-import { installAdapter } from './legacy/adapter.js';
-import { startApp } from './legacy/app.js';
-import { STORAGE_EVENT } from './api.js';
+import BookingPage from './pages/BookingPage.jsx';
+import LoginPage from './pages/LoginPage.jsx';
+import AdminGate from './pages/AdminGate.jsx';
+import NotFound from './pages/NotFound.jsx';
 
-let started = false; // guards against React StrictMode running the effect twice
-
-function StorageBanner() {
-  const [missing, setMissing] = useState(false);
-  useEffect(() => {
-    const on = () => setMissing(true);
-    window.addEventListener(STORAGE_EVENT, on);
-    return () => window.removeEventListener(STORAGE_EVENT, on);
-  }, []);
-  if (!missing) return null;
-  return (
-    <div className="backend-banner" role="alert">
-      Storage not connected. Add the Firebase service account to this project in Vercel (FIREBASE_SERVICE_ACCOUNT), then redeploy.
-    </div>
-  );
-}
-
+/** Tiny router:
+ *  "/" and "/admin/login": trainer sign-in first (a valid saved session goes straight to /admin)
+ *  "/book": the client booking app
+ *  "/admin": trainer admin (needs a valid session)
+ *  anything else: 404 */
 export default function App() {
-  useEffect(() => {
-    if (started) return;
-    started = true;
-    installAdapter();
-    startApp();
-  }, []);
-
-  return (
-    <>
-      <StorageBanner />
-      {/* Page markup; legacy/app.js renders bookings, seats and dialogs into it. */}
-      <div style={{ display: 'contents' }} dangerouslySetInnerHTML={{ __html: markup }} />
-    </>
-  );
+  const path = location.pathname.replace(/\/+$/, '') || '/';
+  if (new URLSearchParams(location.search).has('admin') && path !== '/admin') {
+    location.replace('/admin');
+    return null;
+  }
+  if (path === '/' || path === '/index.html' || path === '/admin/login') return <LoginPage />;
+  if (path === '/book') return <BookingPage />;
+  if (path === '/admin') return <AdminGate />;
+  return <NotFound />;
 }
