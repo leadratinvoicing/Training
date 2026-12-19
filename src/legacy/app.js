@@ -504,13 +504,15 @@ function synced(){live(true,'Live · '+new Date().toLocaleTimeString('en-IN',{ho
  uid=user?await user.id():null;
  isAdmin=user?!!(await user.canEdit()):false;
  canWrite=user?await user.can('data.write'):null;
- if(canWrite===false)notice('You can view this dashboard, but your access doesn\'t allow booking. Ask your Leadrat contact for access.');
- else if(!uid)notice('Sign in to book training and track your certification.');
- if(isAdmin){$('#adminBtn').classList.remove('hide');$('#signOutBtn').classList.remove('hide');$('#signOutBtn').onclick=()=>user.signOut();
-  if(/^\/admin\/?$/.test(location.pathname)&&!adminOpen)$('#adminBtn').click();
+ const adminView=document.documentElement.dataset.view==='admin';
+ if(!adminView&&canWrite===false)notice('You can view this dashboard, but your access doesn\'t allow booking. Ask your Leadrat contact for access.');
+ else if(!adminView&&!uid)notice('Sign in to book training and track your certification.');
+ if(adminView&&isAdmin){$('#signOutBtn').classList.remove('hide');$('#signOutBtn').onclick=()=>user.signOut();
+  $('.top .lockup span').textContent='Trainer Admin';
+  adminOpen=true;$('#admin').classList.remove('hide');rAdmin();
   db.collection('bookings').onSnapshot(snap=>{accounts=snap.docs.map(d=>{const x=d.data()||{};return{uid:d.id,profile:x.profile||null,items:x.items||{},certs:x.certs||{}}});if(adminOpen)rAdmin()},()=>{});
  }
- if(uid)db.doc('bookings/'+uid).onSnapshot(snap=>{const x=snap.exists?snap.data()||{}:{};me={profile:x.profile||null,items:{...(x.items||{})},certs:{...(x.certs||{})}};if(gotSessions)rAll();else{rBoard();rCertify();rCerts()}},()=>{});
+ if(uid&&!adminView)db.doc('bookings/'+uid).onSnapshot(snap=>{const x=snap.exists?snap.data()||{}:{};me={profile:x.profile||null,items:{...(x.items||{})},certs:{...(x.certs||{})}};if(gotSessions)rAll();else{rBoard();rCertify();rCerts()}},()=>{});
  dl=await claude.use('downloads');
 })();
 setInterval(()=>{if(gotSessions&&!sheetOpen)rAll()},60000);

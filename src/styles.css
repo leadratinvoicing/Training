@@ -354,6 +354,12 @@ pre.ics{background:var(--soft);border-radius:12px;padding:12px;font-size:12px;ma
 .auth-sm .pw-toggle{min-width:48px;font-size:11px;border-radius:8px}
 .auth-card .auth-sm-err{min-height:0;font-size:11px}
 .auth-sm-btn{min-height:32px!important;font-size:12px;border-radius:8px}
+/* Two dashboards, never mixed: data-view on <html> is set by BookingPage ("/book" = client, "/admin" = trainer). */
+[data-view=admin] .hero,[data-view=admin] .snav,[data-view=admin] #notice,[data-view=admin] #status,[data-view=admin] #book,
+[data-view=admin] #curriculum,[data-view=admin] #certify,[data-view=admin] #certificates,[data-view=admin] #bar,
+[data-view=admin] #adminBtn,[data-view=admin] footer span{display:none!important}
+[data-view=admin] #admin{margin-top:0;border-top:0}
+[data-view=client] #admin,[data-view=client] #adminBtn,[data-view=client] #signOutBtn{display:none!important}
 /* Centred card: icon, title, label and messages. */
 .auth-card{text-align:center}
 .auth-card .auth-badge{justify-self:center}

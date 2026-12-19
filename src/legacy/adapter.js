@@ -90,6 +90,8 @@ window.claude = (function () {
      still-valid session turns on the trainer tools. Signing in happens on /admin/login. */
   var LOGIN = '/admin/login?next=' + encodeURIComponent('/admin');
   var onAdminRoute = /^\/admin\/?$/.test(location.pathname);
+  // The client dashboard never sends the trainer token, so the server never returns trainer data there.
+  if (!onAdminRoute) pw = null;
   var adminReady = new Promise(function (resolve) {
     if (!pw) { if (onAdminRoute) location.replace(LOGIN); return resolve(false); }
     run('api_session', pw).then(function (r) {
