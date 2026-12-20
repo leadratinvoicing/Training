@@ -232,7 +232,7 @@ function rGrid(){
  let g='';for(let n=1;n<=(+s.cap||0);n++){const b=tk.has(n),on=S.sel.includes(n);
   g+=`<button class="seat" data-n="${n}" aria-pressed="${on}" ${b?'disabled':''} aria-label="Seat ${lbl(n)} ${b?'booked':on?'selected':'available'}">${lbl(n)}${b?'<small>Booked</small>':on?'<small>Yours</small>':''}</button>`}
  $('#grid').innerHTML=`
- <div class="gc-h"><div><div class="sh" style="margin-bottom:8px"><i>C</i><h3>${esc(T(s.track).name)}</h3></div><p>${esc(fDate(s.date))} · ${esc(range(s))} IST${s.trainer?' · Trainer '+esc(s.trainer):''}</p></div>
+ <div class="gc-h"><div><div class="sh" style="margin-bottom:8px"><i>3</i><h3>${esc(T(s.track).name)}</h3></div><p>${esc(fDate(s.date))} · ${esc(range(s))} IST${s.trainer?' · Trainer '+esc(s.trainer):''}</p></div>
  <div><div class="cl">Seats for your team</div><div class="stepper"><button id="cMinus" aria-label="Fewer seats" ${S.count<=1?'disabled':''}>−</button><output>${S.count} seat${S.count>1?'s':''}</output><button id="cPlus" aria-label="More seats" ${S.count>=maxC?'disabled':''}>+</button></div></div></div>
  ${toast?`<p class="toast" role="alert">${esc(toast)}</p>`:''}
  <div class="legend"><span><i class="sw"></i>Available</span><span><i class="sw s"></i>Selected</span><span><i class="sw b"></i>Booked / unavailable</span></div>
@@ -269,7 +269,7 @@ const LINKIC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 const fSize=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
 const docTag=t=>t==='both'?'Admin & User Training':PROG[t]||'';
 const docMeta=d=>[d.kind==='link'?'Link':(d.name.split('.').pop()||'File').toUpperCase()+(d.size?' · '+fSize(d.size):''),docTag(d.track)].join(' · ');
-function rDocs(){
+function rDocs(){if(typeof rTabs==='function'&&$('#mtDocsN'))$('#mtDocsN').textContent=docs.length?String(docs.length):'';
  const ds=docs.filter(d=>!S.grp||d.track===S.grp||d.track==='both');
  $('#docList').innerHTML=ds.map(d=>{const inner=`<i class="dic">${d.kind==='link'?LINKIC:DOCIC}</i><div><b>${esc(d.title)}</b><span class="mut">${esc(docMeta(d))}</span></div><span class="dopen">Open ↗</span>`;
   return d.kind==='link'?`<a class="card doc" href="${esc(d.url)}" target="_blank" rel="noopener">${inner}</a>`:`<button type="button" class="card doc" data-doc="${esc(d.id)}">${inner}</button>`}).join('')||`<div class="card cempty" style="grid-column:1/-1"><div><b>No documents yet</b><span class="mut">${S.grp?'Your trainer hasn\'t shared '+esc(PROG[S.grp])+' documents yet.':'Your trainer\'s guides and links will appear here.'}</span></div></div>`;
@@ -283,17 +283,36 @@ $('#docList').addEventListener('click',async e=>{
 });
 
 /* Booking panel: hidden until a training is chosen, then shown inside that training's section of My progress. */
-/* My progress tabs: Admin Training / User Training. The booking area lives inside the tab panel. */
+/* ---------- page tabs ----------
+   Book training · My bookings · Curriculum · Documents · Certificates: one view at a time, so nothing needs long scrolling.
+   The open view is kept in the address (#book, #mine, …) so a reload or a shared link opens the same tab. */
+const VIEWS=['book','mine','cur','docs','cert'];
+const HASHV={book:'book',mine:'mine',status:'mine',cur:'cur',curriculum:'cur',docs:'docs',cert:'cert',certify:'cert',certificates:'cert'};
+let view='book';
+function showView(v,push=true){if(!VIEWS.includes(v))v='book';view=v;
+ document.querySelectorAll('.mtabs [role=tab]').forEach(t=>{const on=t.dataset.v===v;t.setAttribute('aria-selected',String(on));t.tabIndex=on?0:-1});
+ document.querySelectorAll('.view').forEach(x=>x.classList.toggle('hide',x.dataset.v!==v));
+ if(push&&location.hash!=='#'+v)history.replaceState(null,'','#'+v);
+ rBar();scrollTo({top:0})}
+$('.mtabs').addEventListener('click',e=>{const t=e.target.closest('[role=tab]');if(t)showView(t.dataset.v)});
+$('.mtabs').addEventListener('keydown',e=>{if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;const i=VIEWS.indexOf(view),n=VIEWS[(i+(e.key==='ArrowRight'?1:VIEWS.length-1))%VIEWS.length];showView(n);document.querySelector(`.mtabs [data-v=${n}]`).focus();e.preventDefault()});
+/* In-page links such as "#certificates" open the matching tab. */
+addEventListener('hashchange',()=>{const v=HASHV[location.hash.slice(1)];if(v&&v!==view)showView(v,false)});
+document.addEventListener('click',e=>{const a=e.target.closest('a[href^="#"]');if(!a)return;const v=HASHV[a.getAttribute('href').slice(1)];if(v){e.preventDefault();showView(v)}});
+showView(HASHV[location.hash.slice(1)]||'book',false);
+
+/* Admin Training / User Training switch (shown in Book training and My bookings). */
 const tabOf=()=>S.grp||grpOf(S.track);
-$('#bkSlot').appendChild($('#book'));
+const GHINT={admin:'3 parts for CRM admins · pick a training, a date and a time, then your seats',user:'45 minutes for every user · pick a training, a date and a time, then your seats'};
 function rTabs(){const g=tabOf();
  document.querySelectorAll('.ptabs [role=tab]').forEach(t=>{const on=t.dataset.tab===g;t.setAttribute('aria-selected',String(on));t.tabIndex=on?0:-1});
- $('#pcAdmin').classList.toggle('hide',g!=='admin');$('#pcUser').classList.toggle('hide',g!=='user')}
-$('.ptabs').addEventListener('click',e=>{const t=e.target.closest('[role=tab]');if(t&&t.dataset.tab!==tabOf())setGrp(t.dataset.tab)});
-$('.ptabs').addEventListener('keydown',e=>{if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;const g=tabOf()==='admin'?'user':'admin';setGrp(g);$(g==='admin'?'#tabAdmin':'#tabUser').focus();e.preventDefault()});
-/* After a training is chosen, bring the date & time calendar into view (below the sticky top bar). */
-function toDates(){const c=$('#dtArea').closest('.card')||$('#dtArea');const top=c.getBoundingClientRect().top+scrollY-(($('.top')||{}).offsetHeight||0)-($('.snav')||{offsetHeight:0}).offsetHeight-12;scrollTo({top,behavior:'smooth'})}
-function goBook(tid){S.grp=grpOf(tid);S.track=tid;S.sid=null;S.sel=[];toast='';pickDefaultDate();rAll();requestAnimationFrame(toDates)}
+ $('#pcAdmin').classList.toggle('hide',g!=='admin');$('#pcUser').classList.toggle('hide',g!=='user');$('#grpHint').textContent=GHINT[g];
+ const act=myItems().filter(i=>['confirmed','requested'].includes(i.status)).length;$('#mtMineN').textContent=act?String(act):'';$('#mtDocsN').textContent=docs.length?String(docs.length):''}
+document.addEventListener('click',e=>{const t=e.target.closest('.ptabs [role=tab]');if(t&&t.dataset.tab!==tabOf())setGrp(t.dataset.tab)});
+document.addEventListener('keydown',e=>{const t=e.target.closest('.ptabs [role=tab]');if(!t||(e.key!=='ArrowRight'&&e.key!=='ArrowLeft'))return;const g=tabOf()==='admin'?'user':'admin';setGrp(g);t.parentElement.querySelector(`[data-tab=${g}]`).focus();e.preventDefault()});
+/* On narrow screens the columns stack: after a training is chosen, bring the calendar into view. */
+function toDates(){if(innerWidth>=1100)return;const c=$('#dtArea').closest('.card')||$('#dtArea');const top=c.getBoundingClientRect().top+scrollY-(($('.top')||{}).offsetHeight||0)-12;scrollTo({top,behavior:'smooth'})}
+function goBook(tid){S.grp=grpOf(tid);S.track=tid;S.sid=null;S.sel=[];toast='';pickDefaultDate();showView('book');rAll();requestAnimationFrame(toDates)}
 const LANGS=['English','Hindi','Marathi','Kannada'];
 const langSel=(id,cur)=>`<select id="${id}" required><option value="">Select a language</option>${LANGS.map(l=>`<option ${cur===l?'selected':''}>${l}</option>`).join('')}</select>`;
 const langVal=sel=>$(sel).value;
@@ -363,7 +382,7 @@ $('#contBtn').onclick=()=>{
  </form>`;
  openOv();(lang||s.lang?$('#dForm button[type=submit]'):$('#fLang')).focus();
 };
-$('#dlgB').addEventListener('click',e=>{if(e.target.closest('#fBack'))closeOv();if(e.target.closest('#again')){closeOv();S.sel=[];S.form=null;rGrid();$('#status').scrollIntoView({behavior:'smooth'})}if(e.target.closest('#icsBtn'))ics(S.last);if(e.target.closest('#copyBtn'))copyRcpt(S.last)});
+$('#dlgB').addEventListener('click',e=>{if(e.target.closest('#fBack'))closeOv();if(e.target.closest('#again')){closeOv();S.sel=[];S.form=null;rGrid();showView('mine')}if(e.target.closest('#icsBtn'))ics(S.last);if(e.target.closest('#copyBtn'))copyRcpt(S.last)});
 $('#dlgB').addEventListener('submit',e=>{
  e.preventDefault();
  const cl=client();if(!cl){location.href='/book/start';return}

@@ -363,7 +363,7 @@ pre.ics{background:var(--soft);border-radius:12px;padding:12px;font-size:12px;ma
 .auth-card .auth-sm-err{min-height:0;font-size:11px}
 .auth-sm-btn{min-height:32px!important;font-size:12px;border-radius:8px}
 /* Two dashboards, never mixed: data-view on <html> is set by BookingPage ("/book" = client, "/admin" = trainer). */
-[data-view=admin] .hero,[data-view=admin] .snav,[data-view=admin] #notice,[data-view=admin] #status,[data-view=admin] #book,
+[data-view=admin] .mtabs,[data-view=admin] .views,[data-view=admin] .hero,[data-view=admin] .snav,[data-view=admin] #notice,[data-view=admin] #status,[data-view=admin] #book,
 [data-view=admin] #curriculum,[data-view=admin] #docs,[data-view=admin] #certify,[data-view=admin] #certificates,[data-view=admin] #bar,
 [data-view=admin] #adminBtn,[data-view=admin] footer span{display:none!important}
 [data-view=admin] #admin{margin-top:0;border-top:0}
@@ -447,3 +447,82 @@ pre.ics{background:var(--soft);border-radius:12px;padding:12px;font-size:12px;ma
 .rqok{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;align-items:end}
 .rqok .acts{grid-column:1/-1;display:flex;gap:8px}
 @media(max-width:760px){.rqok{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* ===== Tabbed client dashboard: one view at a time, sized to fit a screen ===== */
+.mtabs{background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:64px;z-index:29}
+.mtabs .wrap{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none}
+.mtabs [role=tab]{flex:none;display:flex;align-items:center;gap:8px;background:none;border:0;border-bottom:3px solid transparent;padding:13px 16px 12px;font:600 15px Outfit,system-ui,sans-serif;color:var(--mut);cursor:pointer}
+.mtabs [role=tab]:hover{color:var(--ink)}
+.mtabs [role=tab][aria-selected=true]{color:var(--ink);border-bottom-color:var(--brand)}
+.mtabs [role=tab]:focus-visible{outline:2px solid var(--brand);outline-offset:-3px;border-radius:8px}
+.mtabs .n{font-size:12px;font-weight:700;background:var(--soft);color:var(--brand-d);border-radius:99px;padding:1px 8px}
+.mtabs .n:empty{display:none}
+.views{padding-block:18px 28px}
+.vbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-bottom:14px}
+.vhint{font-size:13px;color:var(--mut)}
+.vhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;margin-bottom:14px}
+.vhead h2{font-size:24px;font-weight:700}
+.vhead p{margin:0;color:var(--mut);font-size:14px}
+.vhead .btn{margin-left:auto}
+/* Admin / User switch as a segmented control */
+.ptabs.seg{display:inline-flex;gap:0;background:var(--soft);border:0;border-radius:12px;padding:4px;margin:0}
+.ptabs.seg [role=tab]{display:block;border:0;margin:0;border-radius:9px;padding:8px 18px;font-size:15px;font-weight:600;color:var(--mut)}
+.ptabs.seg [role=tab]:hover{background:none;color:var(--ink)}
+.ptabs.seg [role=tab][aria-selected=true]{background:var(--card);color:var(--ink);box-shadow:var(--sh)}
+/* Book training: training · date & time · seats side by side */
+.bk3{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr) minmax(0,380px);gap:14px;align-items:start}
+.bk3:has(#gridcard.hide){grid-template-columns:minmax(0,300px) minmax(0,1fr)}
+@media(max-width:1099px){.bk3,.bk3:has(#gridcard.hide){grid-template-columns:minmax(0,1fr)}}
+.bk3 .panel{padding:16px}
+.bk3 .sh{margin-bottom:10px}.bk3 .sh h3{font-size:17px}
+.bk3 .grp{display:none}
+.bk3 .trk{padding:8px 10px;grid-template-columns:32px minmax(0,1fr) auto;border-radius:12px}
+.bk3 .trk .ic{width:32px;height:32px;border-radius:10px;font-size:13px}
+.bk3 .trk .ic svg{width:17px;height:17px}
+.bk3 .trk strong{font-size:14px}.bk3 .trk small{font-size:12px}
+.bk3 .tracks{gap:6px}
+.disc.sm{display:block;margin-top:10px;padding:8px 10px;border-radius:10px;font-size:12px}
+.bk3 .tz{font-size:12px;margin-top:8px}
+.bk3 .minnote{font-size:13px;margin:0 0 8px}
+.bk3 .dgrid{grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:6px;margin:8px 0 10px}
+.bk3 .dh b{font-size:15px}
+#gridcard{position:static}
+#gridcard .gc-h{flex-wrap:wrap}
+/* the booking summary sits inside the seat card instead of floating over the page */
+#bar{position:static;transform:none;transition:none;box-shadow:none;background:var(--soft);color:var(--ink);border-radius:14px;margin-top:12px;max-width:none;display:none}
+#bar.on{display:block}
+#bar .in{flex-wrap:wrap;padding:10px 12px}
+#bar .bi{display:grid;grid-template-columns:repeat(3,auto);gap:4px 16px}
+#bar small{color:var(--mut)}
+#bar .btn{width:100%}
+/* My bookings */
+.jrow{display:flex;gap:8px;margin-bottom:16px}
+.jrow li{flex:1;display:flex;align-items:center;gap:8px;justify-items:start;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 10px;color:var(--mut);font-size:13px}
+.jrow li::after{display:none}
+.jrow i{width:24px;height:24px;font-size:12px;border:0;background:var(--soft);color:var(--mut);flex:none}
+.jrow li.done i{background:var(--brand);color:#06231e}
+.jrow li.cur{border-color:var(--brand);color:var(--ink)}
+.jrow li.cur i{box-shadow:none;background:var(--brand-d);color:#fff}
+@media(max-width:760px){.jrow{overflow-x:auto;scrollbar-width:none}.jrow li{flex:none}}
+#status .pcards{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+#status #pcUser .cert{grid-column:auto}
+.legend2{margin-top:12px}
+.certcols{display:grid;gap:16px}
+.views .cur2{gap:14px}
+footer{margin-top:0}
+/* compact seat card and training list so Book training fits one screen */
+.bk3 .trk small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bk3 .trk strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#gridcard.panel{padding:16px}
+#gridcard .gc-h{padding:0 0 10px;gap:8px 14px}
+#gridcard .gc-h h3{font-size:17px}
+#gridcard .gc-h p{font-size:13px;margin-top:2px}
+#gridcard .stepper button{width:36px;height:36px}
+#gridcard .stepper output{min-width:64px;font-size:14px}
+#gridcard .legend{padding:0 0 8px;gap:4px 12px;font-size:12px}
+#gridcard .stage{margin:0;padding:10px 10px 12px}
+#gridcard .screen{height:18px;margin-bottom:10px;font-size:11px}
+#gridcard .seats{grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+#gridcard .seat{height:40px;font-size:12px;border-radius:10px 10px 6px 6px;box-shadow:inset 0 -4px 0 var(--soft)}
+#gridcard .seat small{display:none}
+#gridcard .gc-f{padding:8px 0 0;font-size:13px}
+#gridcard .toast{margin:0 0 8px}
