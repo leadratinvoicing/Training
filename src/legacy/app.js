@@ -286,8 +286,8 @@ $('#docList').addEventListener('click',async e=>{
 /* ---------- page tabs ----------
    Book training · My bookings · Curriculum · Documents · Certificates: one view at a time, so nothing needs long scrolling.
    The open view is kept in the address (#book, #mine, …) so a reload or a shared link opens the same tab. */
-const VIEWS=['book','mine','cur','docs','cert'];
-const HASHV={book:'book',mine:'mine',status:'mine',cur:'cur',curriculum:'cur',docs:'docs',cert:'cert',certify:'cert',certificates:'cert'};
+const VIEWS=['book','mine','cur','docs','cert','help'];
+const HASHV={book:'book',mine:'mine',status:'mine',cur:'cur',curriculum:'cur',docs:'docs',cert:'cert',certify:'cert',certificates:'cert',help:'help'};
 let view='book';
 function showView(v,push=true){if(!VIEWS.includes(v))v='book';view=v;
  document.querySelectorAll('.mtabs [role=tab]').forEach(t=>{const on=t.dataset.v===v;t.setAttribute('aria-selected',String(on));t.tabIndex=on?0:-1});
@@ -534,7 +534,7 @@ function rAdmin(){
  const certN=accounts.reduce((a,x)=>a+Object.values(x.certs||{}).filter(c=>c&&c.status!=='revoked').length,0);
  $('#stats').innerHTML=[[accounts.length,'Client accounts'],[`${bookedUp} / ${seatsUp}`,'Upcoming seats booked'],[bk.filter(b=>b.status==='attended').length,'Sessions attended'],[bk.filter(b=>b.status==='noshow').length,'No-shows'],[certN,'Certificates issued']].map(([a,b])=>`<div><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join('');
  if(document.activeElement!==$('#acUrl'))$('#acUrl').value=cfg.academyUrl||'';
- rAccounts();rADocs();rAReq();
+ rAccounts();rADocs();rAReq();rAHelp();
  const rg=$('#sRange').value,ft=$('#sTrack').value,bm=byBid(),lim=rg==='7'?addD(today(),7):rg==='30'?addD(today(),30):'9999';
  const ss=list().filter(s=>(!ft||s.track===ft||(s.track==='admin'&&s.part===ft))&&(rg==='past'?isPast(s):!isPast(s)&&s.date<=lim)).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
  let h='',cur='';
@@ -588,6 +588,35 @@ $('#aReq').addEventListener('click',async e=>{const b=e.target.closest('[data-rq
  if(!arm(b,'Click again to decline'))return;
  const fm=b.closest('[data-rqok]'),m=$('#rqMsg');
  try{const r=await db.admin('declineRequest',{bid:fm.dataset.rqok,note:fm.note.value});m.textContent=r&&r.error?r.error:'Request declined.'}catch(x){m.textContent='Could not decline: '+(x?.message||'error')}});
+/* ---------- Insta Help ---------- */
+const HCATS=['Booking','Joining a session','Certificates','Leadrat CRM','Other'];
+let hCat='';
+const helpList=()=>Array.isArray(cfg.help)?cfg.help:[];
+function rHelp(){
+ const q=$('#hSearch').value.trim().toLowerCase(),all=helpList();
+ const cats=HCATS.filter(c=>all.some(h=>h.cat===c));
+ $('#hCats').innerHTML=['',...cats].map(c=>`<button type="button" class="hcat" data-hc="${esc(c)}" aria-pressed="${c===hCat}">${esc(c||'All topics')}</button>`).join('');
+ const hs=all.filter(h=>(!hCat||h.cat===hCat)&&(!q||[h.title,h.cat,...(h.steps||[])].join(' ').toLowerCase().includes(q)));
+ const open=new Set([...document.querySelectorAll('#hList details[open]')].map(d=>d.dataset.h));
+ $('#hList').innerHTML=hs.map((h,i)=>`<details class="card hitem" data-h="${esc(h.id)}" ${open.has(h.id)||(q&&i<3)?'open':''}><summary><span class="hq">${esc(h.title)}</span><span class="hc">${esc(h.cat)}</span></summary><ol>${(h.steps||[]).map(s=>`<li>${esc(s)}</li>`).join('')}</ol></details>`).join('')
+  ||`<div class="card cempty"><div><b>${all.length?'No matching help':'Help articles are on their way'}</b><span class="mut">${all.length?'Try other words, or pick All topics.':'Your Leadrat trainers will add troubleshooting steps here.'} Still stuck? Contact your Leadrat trainer.</span></div></div>`;
+}
+$('#hSearch').addEventListener('input',rHelp);
+$('#hCats').addEventListener('click',e=>{const b=e.target.closest('[data-hc]');if(!b)return;hCat=b.dataset.hc;rHelp()});
+let hEdit=null;
+function rAHelp(){
+ $('#aHelp').innerHTML=helpList().map(h=>`<div class="brow" data-hid="${esc(h.id)}"><div><b>${esc(h.title)}</b><div class="mut">${esc(h.cat)} · ${(h.steps||[]).length} step${(h.steps||[]).length===1?'':'s'}</div></div><div></div><div class="acts"><button class="btn sm" type="button" data-ha="edit">Edit</button><button class="btn sm" type="button" data-ha="del">Delete</button></div></div>`).join('')||'<div class="empty">No help articles yet.</div>';
+}
+function hReset(){hEdit=null;$('#hTitle').value='';$('#hSteps').value='';$('#hCat').value='Booking';$('#hSave').textContent='Add article';$('#hCancel').classList.add('hide')}
+$('#hCancel').onclick=hReset;
+$('#hForm').addEventListener('submit',async e=>{e.preventDefault();if(!db)return;const m=$('#hMsg');m.textContent='Saving…';
+ try{const r=await db.admin('helpSave',{id:hEdit,title:$('#hTitle').value,cat:$('#hCat').value,steps:$('#hSteps').value});
+  if(r&&r.error){m.textContent=r.error;return}m.textContent=hEdit?'Article updated.':'Article added. Clients see it in Insta Help now.';hReset()}
+ catch(x){m.textContent='Could not save: '+(x?.message||'error')}});
+$('#aHelp').addEventListener('click',async e=>{const b=e.target.closest('[data-ha]');if(!b||!db)return;const id=b.closest('[data-hid]').dataset.hid,h=helpList().find(x=>x.id===id);if(!h)return;
+ if(b.dataset.ha==='edit'){hEdit=id;$('#hTitle').value=h.title;$('#hCat').value=h.cat;$('#hSteps').value=(h.steps||[]).join('\n');$('#hSave').textContent='Save changes';$('#hCancel').classList.remove('hide');$('#hTitle').focus();return}
+ if(!arm(b,'Click again to delete'))return;
+ try{const r=await db.admin('helpDelete',{id});$('#hMsg').textContent=r&&r.error?r.error:'Article deleted.';if(hEdit===id)hReset()}catch(x){$('#hMsg').textContent='Could not delete: '+(x?.message||'error')}});
 function rADocs(){
  $('#aDocs').innerHTML=docs.map(d=>`<div class="brow" data-d="${esc(d.id)}"><div><b>${esc(d.title)}</b><div class="mut">${esc(docMeta(d))} · added ${esc(fWhen(d.at))}</div></div><div><span class="badge b-sch">${d.kind==='link'?'Link':'File'}</span></div><div class="acts">${d.kind==='link'?`<a class="btn sm" href="${esc(d.url)}" target="_blank" rel="noopener">Open</a>`:`<button class="btn sm" data-a="dopen">Open</button>`}<button class="btn sm" data-a="ddel">Delete</button></div></div>`).join('')||'<div class="empty">No documents yet. Add the first one above.</div>';
 }
@@ -712,7 +741,7 @@ function synced(){live(true,'Live · '+new Date().toLocaleTimeString('en-IN',{ho
   if(!snap.metadata.fromCache)synced();validateSel();if(gotSessions){rDT();rGrid();if(adminOpen)rAdmin()}
  },()=>live(false,'Disconnected'));
  db.collection('documents').onSnapshot(snap=>{docs=snap.docs.map(d=>d.data()).filter(d=>d&&d.id);rDocs();if(adminOpen)rADocs()},()=>{});
- db.doc('config/settings').onSnapshot(snap=>{cfg=snap.exists?{...snap.data()}:{};rCertify();if(adminOpen)rAdmin()},()=>{});
+ db.doc('config/settings').onSnapshot(snap=>{cfg=snap.exists?{...snap.data()}:{};rCertify();rHelp();if(adminOpen)rAdmin()},()=>{});
  user=await claude.use('user');
  uid=user?await user.id():null;
  isAdmin=user?!!(await user.canEdit()):false;

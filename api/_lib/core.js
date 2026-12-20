@@ -192,6 +192,25 @@ function docOut(d) { return { id: d.id, kind: d.kind, title: d.title, track: d.t
 function safeName(n) { return String(n || '').replace(/[^A-Za-z0-9._ -]+/g, '_').replace(/^[ ._]+/, '').slice(-100) || 'file'; }
 
 /** part: for an Admin Training slot, the part its bookings are for ('' while it has none). */
+/* ---------------- Insta Help ----------------
+   Troubleshooting steps and fixes for regular issues, shown in the client's "Insta Help" tab.
+   Trainers add, edit and remove articles from the admin dashboard; until they change anything, these starters show. */
+const HELP_CATS = ['Booking', 'Joining a session', 'Certificates', 'Leadrat CRM', 'Other'];
+const DEFAULT_HELP = [
+  { id: 'h-link', cat: 'Joining a session', title: "I didn't get the joining link", steps: ['Check the email address shown on your booking ticket (My bookings → View ticket).', 'Look in your Spam, Promotions or Updates folders for mail from Leadrat.', 'Add the session to your calendar with "Download calendar (.ics)" on the ticket so you have the date and time.', 'Still nothing 30 minutes before the session? Contact your Leadrat trainer with your Booking ID.'] },
+  { id: 'h-dates', cat: 'Booking', title: "I can't pick the date I want", steps: ['Only dates with open seats are shown.', 'Your company can have one training per day, so dates with an existing booking are hidden.', 'After a booking, the next training can be from 7 days after it; the note above the calendar shows the first date.', 'Part 2 opens 7 days after Part 1, and Part 3 after Part 2.', 'Need a date that is not shown? Ask your trainer, who can reschedule a booking.'] },
+  { id: 'h-move', cat: 'Booking', title: 'I need to change or cancel my booking', steps: ['Open My bookings → View ticket and note your Booking ID.', 'Contact your Leadrat trainer with the Booking ID and the new date you would like.', 'Your trainer can move the booking to another session; the change shows on your dashboard straight away.'] },
+  { id: 'h-missed', cat: 'Joining a session', title: 'I missed my session', steps: ['A missed session can be booked again after 7 days.', 'Open Book training: the calendar shows the first date you can pick.', 'Pool refresher sessions (Wednesday and Thursday) are open to everyone if you need a quick recap.'] },
+  { id: 'h-cert', cat: 'Certificates', title: "My certificate isn't showing", steps: ['Certification unlocks once your trainer marks your live session as attended.', 'Complete the Leadrat Academy Certification Program from the Certificates tab.', 'Your certificate appears in the Certificates tab once it is recorded. Allow a little time, then reload the page.'] },
+  { id: 'h-page', cat: 'Other', title: "The page isn't loading or looks out of date", steps: ['Check the Live indicator at the top right; it should be green.', 'Reload the page (Ctrl + F5 on Windows, Cmd + Shift + R on Mac).', 'Try another browser, or switch off ad blockers for this site.', 'Still stuck? Contact your Leadrat trainer.'] },
+];
+const helpOf = (D) => (Array.isArray(D.settings.help) ? D.settings.help : DEFAULT_HELP);
+function cleanHelp(p) {
+  const title = String(p.title || '').trim().slice(0, 120);
+  const steps = String(Array.isArray(p.steps) ? p.steps.join('\n') : p.steps || '').split('\n').map((x) => x.trim().slice(0, 400)).filter(Boolean).slice(0, 20);
+  return { title, steps, cat: HELP_CATS.includes(p.cat) ? p.cat : 'Other' };
+}
+
 function sessOut(s, part) { return { id: s.id, track: s.track, part: part || '', lang: s.lang || '', date: s.date, time: s.time, dur: +s.dur || 60, cap: +s.cap || 0, trainer: s.trainer, status: s.status || 'open' }; }
 function slotPart(D, sid) { const b = D.bookings.find((x) => x.sid === sid && x.status !== 'cancelled' && PARTS.includes(x.track)); return b ? b.track : ''; }
 /** Can a booking for track go in session s? */
@@ -295,7 +314,7 @@ export function createCore(store) {
     const cs = cleanSub(sub);
     const mine = validTok(token) ? account(D, token) : null;
     if (mine) withTenant(mine, cs ? { subdomain: cs } : mine.profile);
-    const out = { sessions: D.sessions.map((s) => sessOut(s, s.track === 'admin' ? slotPart(D, s.id) : '')), seats, config: { academyUrl: D.settings.academyUrl || '' }, docs, mine, admin };
+    const out = { sessions: D.sessions.map((s) => sessOut(s, s.track === 'admin' ? slotPart(D, s.id) : '')), seats, config: { academyUrl: D.settings.academyUrl || '', help: helpOf(D) }, docs, mine, admin };
     if (admin) {
       const toks = {};
       D.bookings.forEach((b) => { if (b.token) toks[b.token] = 1; });
@@ -429,6 +448,20 @@ export function createCore(store) {
           const s = find(D.sessions, 'id', p.id); if (!s) break;
           if (D.bookings.some((b) => b.sid === s.id && b.status !== 'cancelled')) return { error: 'This session has bookings.' };
           D.sessions = D.sessions.filter((x) => x !== s);
+          break;
+        }
+        case 'helpSave': {
+          const h = cleanHelp(p);
+          if (!h.title) return { error: 'Enter a title.' };
+          if (!h.steps.length) return { error: 'Add at least one step.' };
+          const list = helpOf(D).map((x) => Object.assign({}, x));
+          const cur = p.id ? list.find((x) => x.id === String(p.id)) : null;
+          if (cur) Object.assign(cur, h, { at: Date.now() }); else list.unshift(Object.assign({ id: rid('H', 10) }, h, { at: Date.now() }));
+          D.settings.help = list.slice(0, 100);
+          break;
+        }
+        case 'helpDelete': {
+          D.settings.help = helpOf(D).filter((x) => x.id !== String(p.id));
           break;
         }
         case 'setConfig': {

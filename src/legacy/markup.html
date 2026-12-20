@@ -13,6 +13,7 @@
   <button type="button" role="tab" data-v="cur" id="mtCur">Curriculum</button>
   <button type="button" role="tab" data-v="docs" id="mtDocs">Documents<span class="n" id="mtDocsN"></span></button>
   <button type="button" role="tab" data-v="cert" id="mtCert">Certificates</button>
+  <button type="button" role="tab" data-v="help" id="mtHelp" class="insta"><i class="pulse" aria-hidden="true"></i>Insta Help</button>
 </div></nav>
 <div id="notice" class="hide"><div class="wrap" id="noticeTxt"></div></div>
 
@@ -96,6 +97,12 @@
     <div id="certificates"><div class="certs" id="certs"></div></div>
   </div>
 </section>
+
+<section class="view" id="help" data-v="help" role="tabpanel" aria-labelledby="mtHelp">
+  <div class="vhead"><h2>Insta Help</h2><p>Quick fixes for common issues. Search, or pick a topic.</p></div>
+  <div class="hbar"><input type="search" id="hSearch" placeholder="Search help, e.g. joining link, certificate, date" aria-label="Search help"><div class="hcats" id="hCats" role="group" aria-label="Topics"></div></div>
+  <div class="hlist" id="hList"></div>
+</section>
 </main>
 
 <section id="admin" class="hide" aria-labelledby="adminH">
@@ -123,6 +130,17 @@
     </form>
     <p class="amsg" id="dMsg" role="status"></p>
     <div id="aDocs"></div>
+
+    <h3>Insta Help articles</h3>
+    <p class="mut" style="margin:-4px 0 12px;font-size:14px">Troubleshooting steps and fixes shown in the clients' Insta Help tab. One step per line.</p>
+    <form id="hForm" class="ag hform">
+      <label class="f">Title<input id="hTitle" maxlength="120" placeholder="e.g. I didn't get the joining link"></label>
+      <label class="f">Topic<select id="hCat"><option>Booking</option><option>Joining a session</option><option>Certificates</option><option>Leadrat CRM</option><option>Other</option></select></label>
+      <label class="f" style="grid-column:1/-1">Steps (one per line)<textarea id="hSteps" rows="4" maxlength="6000"></textarea></label>
+      <div class="acts" style="grid-column:1/-1"><button class="btn pri" type="submit" id="hSave">Add article</button><button class="btn hide" type="button" id="hCancel">Cancel edit</button></div>
+    </form>
+    <p class="amsg" id="hMsg" role="status"></p>
+    <div id="aHelp"></div>
 
     <h3>Dedicated training requests</h3>
     <p class="mut" style="margin:-4px 0 12px;font-size:14px">Private sessions clients asked for (minimum 5 admins or 10 users). Confirm a date and time, or decline.</p>
