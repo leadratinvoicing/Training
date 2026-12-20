@@ -37,6 +37,7 @@ function nowHM() {
   const g = (t) => p.find((x) => x.type === t).value;
   return g('hour') + ':' + g('minute');
 }
+function istDay(ms) { return new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms)); }
 function addD(s, n) { const p = s.split('-').map(Number); return new Date(Date.UTC(p[0], p[1] - 1, p[2] + n)).toISOString().slice(0, 10); }
 function past(d, t) { const td = today(); return d < td || (d === td && t <= nowHM()); }
 function rid(prefix, n) { const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < n; i++) s += a[Math.floor(Math.random() * a.length)]; return prefix + s; }
@@ -166,7 +167,13 @@ function tenantInfo(D, who, now = Date.now()) {
   const last = bs.reduce((m, b) => Math.max(m, +b.at || 0), 0);
   const dates = {};
   bs.forEach((b) => { const g = grpOf(b.track); (dates[b.date] = dates[b.date] || []); if (!dates[b.date].includes(g)) dates[b.date].push(g); });
-  return { company: tenantName(who), last, lockUntil: last && last + TENANT_LOCK_MS > now ? last + TENANT_LOCK_MS : 0, dates, busy };
+  const lockUntil = last && last + TENANT_LOCK_MS > now ? last + TENANT_LOCK_MS : 0;
+  // nextDate: the first date the company can have its next training: 7 days after its latest training date,
+  // and not before the 7-day pause that started when it last booked ends.
+  const lastDate = bs.reduce((m, b) => (b.date > m ? b.date : m), '');
+  let nextDate = lastDate ? addD(lastDate, 7) : '';
+  if (lockUntil) { const d = istDay(lockUntil); if (d > nextDate) nextDate = d; }
+  return { company: tenantName(who), last, lockUntil, nextDate, dates, busy };
 }
 
 /* ---------------- training documents ----------------
@@ -253,7 +260,7 @@ function elig(D, token, track) {
     return { conf: by('confirmed', false), att: by('attended', true), miss: by('noshow', true) };
   };
   const me = st(track); let min = today();
-  if (me.conf) return { ok: false, msg: 'You already have this training scheduled.' };
+  if (me.conf) { const m = addD(me.conf.date, 7); if (m > min) min = m; }
   if (me.att && track !== 'user') return { ok: false, msg: 'You have already completed this training.' };
   if (me.miss && !me.att) { const u = addD(me.miss.date, 7); if (u > min) min = u; }
   const anchor = (t) => { const x = st(t); return (x.conf || x.att || {}).date; };
@@ -361,7 +368,7 @@ export function createCore(store) {
         if (!e.ok) return { ok: false, msg: e.msg };
         if (s.date < e.min) return { ok: false, msg: 'This training can only be booked from ' + e.min + '.' };
         const ti = tenantInfo(D, form);
-        if (ti && ti.lockUntil) return { ok: false, code: 'tenant_lock', msg: 'A training was already booked for ' + ti.company + ' on ' + fmtWhen(ti.last) + '. Your team can book again from ' + fmtWhen(ti.lockUntil) + ' (7 days after each booking). Contact your Leadrat trainer if you need a change.' };
+        if (ti && ti.nextDate && s.date < ti.nextDate) return { ok: false, code: 'tenant_lock', msg: ti.company + ' already has a training booked. The next one can be from ' + fmtDay(ti.nextDate) + ' (7 days after the current booking). Please pick a later date.' };
         const other = grpOf(track) === 'admin' ? 'user' : 'admin';
         if (ti && (ti.dates[s.date] || []).includes(other)) return { ok: false, code: 'tenant_date', msg: ti.company + ' already has ' + GRP_NAME[other] + ' on ' + fmtDay(s.date) + '. Admin Training and User Training can\'t be on the same day, so please pick another date.' };
       }

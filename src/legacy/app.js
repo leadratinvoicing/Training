@@ -94,13 +94,16 @@ function anchorDate(tid){const st=trackState(tid);return st.item&&(st.k==='sch'|
 function elig(tid){
  const st=trackState(tid);let min=today();
  if(isPool(tid))return{ok:true,min,note:'Pool training: open to every client without any booking limits. Each session is held in the language shown.'};
- if(st.k==='sch')return{ok:false,title:`${T(tid).short} is already scheduled`,why:st.note+'. You can book the next step once this one is on your calendar.'};
  if(st.k==='done'&&tid!=='user')return{ok:false,title:`${T(tid).short} completed`,why:'Well done. Move on to the next part or your certification.'};
- const tl=tLock();if(tl)return{ok:false,title:'Booking paused for 7 days',why:`A training was booked for ${tl.company} on ${fWhen(tl.last)}. Your company can book again from ${fWhen(tl.lockUntil)}. Contact your Leadrat trainer if you need a change.`};
+ /* Booked or paused: don't lock, show the slots from 7 days after the current booking instead. */
+ const why=[];
+ if(st.k==='sch'){const m=addD(st.item.date,7);if(m>min)min=m;why.push(`${T(tid).short} is booked for ${fDate(st.item.date)}. Showing the next slots, from ${fDate(m)}.`)}
+ const nx=me.tenant&&me.tenant.nextDate;
+ if(nx&&nx>min){min=nx;why.push(`${me.tenant.company} already has a training booked, so the next one can be from ${fDate(nx)} (7 days after the current booking).`)}
  if(st.until)min=st.until;
  if(tid==='p2'){const a=anchorDate('p1');if(!a)return{ok:false,title:'Book Part 1 first',why:'Part 2 – Reports & Data Analysis is held at least 7 days after Part 1, once your CRM has data.'};const m=addD(a,7);if(m>min)min=m}
  if(tid==='p3'){const a=anchorDate('p2');if(!a)return{ok:false,title:'Book Part 2 first',why:'Part 3 – Advanced Features follows Part 2.'};const m=addD(a,1);if(m>min)min=m}
- return{ok:true,min,note:st.until?`You missed your last session — booking reopens ${fDate(st.until)}.`:tid==='p2'?`Part 2 opens 7 days after your Part 1 (from ${fDate(min)}).`:tid==='p3'?`Available after your Part 2 (from ${fDate(min)}).`:''};
+ return{ok:true,min,note:why.length?why.join(' '):st.until?`You missed your last session — booking reopens ${fDate(st.until)}.`:tid==='p2'?`Part 2 opens 7 days after your Part 1 (from ${fDate(min)}).`:tid==='p3'?`Available after your Part 2 (from ${fDate(min)}).`:''};
 }
 function certState(prog){
  const c=myCerts().filter(x=>x.program===prog).sort((a,b)=>b.issued.localeCompare(a.issued))[0];
@@ -114,7 +117,7 @@ function rBoard(){
  const card=t=>{const st=trackState(t.id),e=elig(t.id);
   const cls={pend:t.pool?'b-sch':'b-pend',sch:'b-sch',done:'b-done',miss:'b-miss'}[st.k];
   const book=lb=>`<button class="btn sm" data-book="${t.id}">${lb}</button>`;
-  const act=st.k==='sch'?`<div class="acts"><button class="btn sm" data-tk="${esc(st.item.bid)}">View ticket</button>${t.pool?book('Book another'):''}</div>`:e.ok?`<button class="btn sm ${st.k==='pend'&&PARTS.includes(t.id)?'pri':''}" data-book="${t.id}">${st.k==='done'?'Book another batch':t.pool?'Join a session':'Book slot'}</button>`:st.k==='done'?'':`<span class="mut" style="font-size:13px">${esc(e.title)}</span>`;
+  const act=st.k==='sch'?`<div class="acts"><button class="btn sm" data-tk="${esc(st.item.bid)}">View ticket</button>${book(t.pool?'Book another':'Book next slot')}</div>`:e.ok?`<button class="btn sm ${st.k==='pend'&&PARTS.includes(t.id)?'pri':''}" data-book="${t.id}">${st.k==='done'?'Book another batch':t.pool?'Join a session':'Book slot'}</button>`:st.k==='done'?'':`<span class="mut" style="font-size:13px">${esc(e.title)}</span>`;
   const k=t.pool?'Pool training · '+t.dur+' min':PARTS.includes(t.id)?T(t.id).dur+' min':'45 min';
   const h=t.pool?t.name:PARTS.includes(t.id)?t.short+' · '+t.sub:t.sub.split(' · ')[0];
   const sched=t.pool?`<span class="when pool-when">${esc(t.sub.split(' · ').slice(1).join(' · '))}</span>`:'';
@@ -177,7 +180,8 @@ function rDT(){
 /* ---------- booking: seats ---------- */
 function rGrid(){
  const s=curS();
- if(!s||s.date!==S.date){S.sid=null;S.sel=[];$('#grid').innerHTML=`<div class="place">${SEATART}<b>Pick a date and time</b><span>Your seat map appears here, updated live as other clients book.</span></div>`;rBar();return}
+ if(!s||s.date!==S.date){S.sid=null;S.sel=[];$('#grid').innerHTML='';$('#gridcard').classList.add('hide');rBar();return}
+ $('#gridcard').classList.remove('hide');
  const tk=taken(s.id),l=left(s),maxC=Math.max(1,Math.min(T(s.track).max,l));
  if(S.count>maxC){S.count=maxC;S.sel=S.sel.slice(-S.count)}
  let g='';for(let n=1;n<=(+s.cap||0);n++){const b=tk.has(n),on=S.sel.includes(n);
