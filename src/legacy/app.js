@@ -231,7 +231,9 @@ $('#docList').addEventListener('click',async e=>{
  catch(err){if(w)w.close();lb.textContent=(err&&err.message)||'Could not open'}
 });
 
-function goBook(tid){S.grp=grpOf(tid);S.track=tid;S.sid=null;S.sel=[];toast='';pickDefaultDate();rAll();$('#book').scrollIntoView({behavior:'smooth'})}
+/* After a training is chosen, bring the date & time calendar into view (below the sticky top bar). */
+function toDates(){const c=$('#dtArea').closest('.card')||$('#dtArea');const top=c.getBoundingClientRect().top+scrollY-(($('.top')||{}).offsetHeight||0)-($('.snav')||{offsetHeight:0}).offsetHeight-12;scrollTo({top,behavior:'smooth'})}
+function goBook(tid){S.grp=grpOf(tid);S.track=tid;S.sid=null;S.sel=[];toast='';pickDefaultDate();rAll();requestAnimationFrame(toDates)}
 const LANGS=['English','Hindi','Marathi','Kannada'];
 const langSel=(id,cur)=>`<select id="${id}" required><option value="">Select a language</option>${LANGS.map(l=>`<option ${cur===l?'selected':''}>${l}</option>`).join('')}</select>`;
 const langVal=sel=>$(sel).value;
@@ -261,7 +263,7 @@ cov.addEventListener('click',e=>{if(e.target===cov)return closeChooser();
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!cov.classList.contains('hide'))closeChooser()});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-book]');if(b)goBook(b.dataset.book);const t=e.target.closest('[data-tk]');if(t){const it=me.items[t.dataset.tk];if(it){S.last=it;receipt(it,false)}}});
-$('#tracks').addEventListener('click',e=>{const b=e.target.closest('.trk');if(!b)return;S.track=b.dataset.t;S.grp=grpOf(S.track);S.sid=null;S.sel=[];toast='';pickDefaultDate();rAll()});
+$('#tracks').addEventListener('click',e=>{const b=e.target.closest('.trk');if(!b)return;S.track=b.dataset.t;S.grp=grpOf(S.track);S.sid=null;S.sel=[];toast='';pickDefaultDate();rAll();requestAnimationFrame(toDates)});
 $('#dtArea').addEventListener('click',e=>{
  if(e.target.closest('#dPrev')||e.target.closest('#dNext')){const el=$('#dates');el.scrollBy({left:(e.target.closest('#dPrev')?-1:1)*el.clientWidth*.8,behavior:'smooth'});return}
  const d=e.target.closest('.day');if(d&&!d.disabled){S.date=d.dataset.d;S.sid=null;S.sel=[];toast='';rDT();rGrid();return}
