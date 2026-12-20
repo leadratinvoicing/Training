@@ -72,9 +72,8 @@ html{scroll-padding-top:130px}
 .pgh h3{font-size:21px;font-weight:700}
 .pgh .mut{font-size:14px}
 .pcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
-.pg-user .pcards{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
-@media(min-width:981px){.pg-user .pcards{grid-template-columns:repeat(4,minmax(0,1fr))}.pg-user .cert{grid-column:span 2}}
-@media(max-width:560px){.pcards,.pg-user .pcards{grid-template-columns:minmax(0,1fr)}}
+@media(min-width:981px){#pcUser{grid-template-columns:repeat(4,minmax(0,1fr))}#pcUser .cert{grid-column:span 2}}
+@media(max-width:560px){.pcards,#pcUser{grid-template-columns:minmax(0,1fr)}}
 .st.pool{border-style:dashed;border-color:var(--brand)}
 .st .pool-when{font-size:13px;font-weight:600;color:var(--ink)}
 .st .acts{display:flex;gap:8px;flex-wrap:wrap}
@@ -425,9 +424,12 @@ pre.ics{background:var(--soft);border-radius:12px;padding:12px;font-size:12px;ma
 @media(max-width:520px){.rv>div{grid-template-columns:1fr;gap:2px}}
 .start-hint{margin:0;font-size:12px;color:var(--mut);text-align:center}
 .start-hint .linkbtn{min-height:0;font-size:12px;padding:0;text-decoration:underline;cursor:pointer}
-/* Booking panel, opened inside the Admin Training or User Training section of My progress */
-.bookp{margin-top:16px;padding:18px;border:1px solid var(--line);border-radius:22px;background:var(--soft)}
-.bookp-h{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 14px}
-.bookp-h h4{font-size:19px;font-weight:700}
-.pgrp.booking .pgh{border-bottom-color:var(--brand)}
-@media(max-width:560px){.bookp{padding:12px;border-radius:16px}}
+/* My progress tabs: Admin Training / User Training */
+.ptabs{display:flex;gap:6px;border-bottom:1px solid var(--line);margin:0 0 20px}
+.ptabs [role=tab]{display:grid;gap:2px;text-align:left;background:none;border:0;border-bottom:3px solid transparent;margin-bottom:-1px;padding:10px 18px 12px;font:inherit;font-size:19px;font-weight:700;color:var(--mut);cursor:pointer;border-radius:12px 12px 0 0}
+.ptabs [role=tab] small{font-size:13px;font-weight:500}
+.ptabs [role=tab]:hover{color:var(--ink);background:var(--soft)}
+.ptabs [role=tab][aria-selected=true]{color:var(--ink);border-bottom-color:var(--brand)}
+.ptabs [role=tab]:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
+.pst-h{font-size:19px;font-weight:700;margin:28px 0 12px}
+@media(max-width:560px){.ptabs [role=tab]{flex:1;font-size:16px;padding:10px 10px 12px}}

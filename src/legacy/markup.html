@@ -25,16 +25,23 @@
 <div id="notice" class="hide"><div class="wrap" id="noticeTxt"></div></div>
 
 <section class="wrap sec" id="status" aria-labelledby="stH">
-  <div class="sec-h"><div><h2 id="stH">My progress</h2><p>Every training and certification status for your account, updated live. Book a slot from the Admin Training or User Training section.</p></div></div>
+  <div class="sec-h"><div><h2 id="stH">My progress</h2><p>Every training and certification status for your account, updated live. Pick the Admin Training or User Training tab to book and track that training.</p></div></div>
   <div class="board" id="board">
-    <section class="pgrp pg-admin" aria-labelledby="pgA"><div class="pgh"><h3 id="pgA">Admin Training</h3><span class="mut">3 parts for CRM admins</span></div><div class="pcards" id="pcAdmin"></div><div class="bkslot" id="bkAdmin"></div></section>
-    <section class="pgrp pg-user" aria-labelledby="pgU"><div class="pgh"><h3 id="pgU">User Training</h3><span class="mut">45 minutes for every user</span></div><div class="pcards" id="pcUser"></div><div class="bkslot" id="bkUser"></div></section>
+    <div class="ptabs" role="tablist" aria-label="Training type">
+      <button type="button" role="tab" id="tabAdmin" data-tab="admin" aria-controls="tabPanel">Admin Training<small>3 parts · for CRM admins</small></button>
+      <button type="button" role="tab" id="tabUser" data-tab="user" aria-controls="tabPanel">User Training<small>45 minutes · for every user</small></button>
+    </div>
+    <div class="ptab-panel" id="tabPanel" role="tabpanel">
+      <div id="bkSlot"></div>
+      <h3 class="pst-h">Status &amp; certificate</h3>
+      <div class="pcards" id="pcAdmin"></div>
+      <div class="pcards" id="pcUser"></div>
+    </div>
   </div>
   <div class="legend2" aria-label="Status key"><span class="badge b-pend">Training Pending</span><span class="badge b-sch">Training Scheduled</span><span class="badge b-done">Training Completed</span><span class="badge b-cp">Certification Pending</span><span class="badge b-cd">Certification Completed</span></div>
 </section>
 
-<div id="book" class="bookp hide" aria-labelledby="bkH">
-  <div class="bookp-h"><h4 id="bkH">Book a slot</h4><button type="button" class="btn sm" id="bkClose">Close</button></div>
+<div id="book" aria-label="Training schedule and booking">
   <div class="bk">
     <div style="display:grid;gap:18px">
       <div class="card panel">

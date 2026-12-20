@@ -122,10 +122,10 @@ function rBoard(){
  const certCard=p=>{const c=certState(p);
   return `<div class="card st cert"><span class="k">Academy certification</span><h3>${esc(PROG[p])} certificate</h3><span class="badge ${c.k==='cd'?'b-cd':c.k==='cp'?'b-cp':'b-pend'}">${esc(c.label)}</span><span class="when">${c.k==='cd'?'Issued '+esc(fDate(c.cert.issued)):c.k==='cp'?'Complete the Academy program':'Complete '+esc(PROG[p])+' first'}</span>${c.k==='cd'?'<a class="btn sm pri" href="#certificates">View certificate</a>':c.k==='cp'?'<a class="btn sm" href="#certify">Start certification</a>':''}</div>`};
  /* Two sections: Admin Training (parts 1–3, refresher, certificate) and User Training (training, refresher, certificate).
-    The booking panel opens inside the section of the training being booked (see placeBook). */
+    Shown as two tabs; the active tab holds the booking area and the status cards of that training (see rTabs). */
  const cards=p=>{const ts=TRACKS.filter(t=>t.grp===p);return ts.filter(t=>!t.pool).map(card).join('')+ts.filter(t=>t.pool).map(card).join('')+certCard(p)};
  $('#pcAdmin').innerHTML=cards('admin');$('#pcUser').innerHTML=cards('user');
- placeBook();
+ rTabs();
  const its=myItems(),anySch=its.some(i=>i.status==='confirmed'),anyDone=its.some(i=>i.status==='attended'),anyCert=myCerts().length>0;
  const step=anyCert?5:anyDone?4:anySch?3:its.length?2:1;
  [...$('#journey').children].forEach((li,i)=>{li.className=i+1<step||(anyCert&&i===4)?'done':i+1===step?'cur':'';li.firstElementChild.textContent=i+1<step||(anyCert&&i===4)?'✓':String(i+1)});
@@ -139,7 +139,7 @@ function rTracks(){
   const tag=st.k==='done'?'<span class="tag ok">Done</span>':st.k==='sch'?'<span class="tag ok">Booked</span>':!e.ok?'<span class="tag lk">Locked</span>':st.k==='miss'?'<span class="tag lk">Wait</span>':`<span class="tag">${t.dur} min</span>`;
   return `<button class="trk" data-t="${t.id}" aria-pressed="${t.id===S.track}"><i class="ic">${t.pool?POOLIC:t.grp==='user'?USERIC:t.short.slice(-1)}</i><strong>${esc(t.pool?t.name:t.grp==='admin'?t.short:t.name)}</strong><small>${esc(t.sub)}</small>${tag}</button>`}).join('');
  const part=grp=>`<div class="grp">${PROG[grp]}</div><div class="tracks">${g(grp)}</div>`;
- $('#tracks').innerHTML=S.grp?part(S.grp)+swLink(S.grp,'modules'):part('admin')+part('user');
+ $('#tracks').innerHTML=part(tabOf());
 }
 function dayState(k,min){
  if(k<min||clash(k)||busy(k))return['',0];
@@ -234,13 +234,17 @@ $('#docList').addEventListener('click',async e=>{
 });
 
 /* Booking panel: hidden until a training is chosen, then shown inside that training's section of My progress. */
-let bookOpen=false;
-function placeBook(){const b=$('#book'),g=grpOf(S.track),slot=$(g==='user'?'#bkUser':'#bkAdmin');b.classList.toggle('hide',!bookOpen);if(bookOpen&&b.parentElement!==slot)slot.appendChild(b);$('#bkH').textContent=`Book ${PROG[g]}`;document.querySelectorAll('.pgrp').forEach(x=>x.classList.toggle('booking',bookOpen&&x.contains(b)))}
-function closeBook(){bookOpen=false;S.sid=null;S.sel=[];toast='';rAll();$('#status').scrollIntoView({behavior:'smooth'})}
-$('#bkClose').onclick=closeBook;
+/* My progress tabs: Admin Training / User Training. The booking area lives inside the tab panel. */
+const tabOf=()=>S.grp||grpOf(S.track);
+$('#bkSlot').appendChild($('#book'));
+function rTabs(){const g=tabOf();
+ document.querySelectorAll('.ptabs [role=tab]').forEach(t=>{const on=t.dataset.tab===g;t.setAttribute('aria-selected',String(on));t.tabIndex=on?0:-1});
+ $('#pcAdmin').classList.toggle('hide',g!=='admin');$('#pcUser').classList.toggle('hide',g!=='user')}
+$('.ptabs').addEventListener('click',e=>{const t=e.target.closest('[role=tab]');if(t&&t.dataset.tab!==tabOf())setGrp(t.dataset.tab)});
+$('.ptabs').addEventListener('keydown',e=>{if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;const g=tabOf()==='admin'?'user':'admin';setGrp(g);$(g==='admin'?'#tabAdmin':'#tabUser').focus();e.preventDefault()});
 /* After a training is chosen, bring the date & time calendar into view (below the sticky top bar). */
 function toDates(){const c=$('#dtArea').closest('.card')||$('#dtArea');const top=c.getBoundingClientRect().top+scrollY-(($('.top')||{}).offsetHeight||0)-($('.snav')||{offsetHeight:0}).offsetHeight-12;scrollTo({top,behavior:'smooth'})}
-function goBook(tid){bookOpen=true;S.grp=grpOf(tid);S.track=tid;S.sid=null;S.sel=[];toast='';pickDefaultDate();rAll();requestAnimationFrame(toDates)}
+function goBook(tid){S.grp=grpOf(tid);S.track=tid;S.sid=null;S.sel=[];toast='';pickDefaultDate();rAll();requestAnimationFrame(toDates)}
 const LANGS=['English','Hindi','Marathi','Kannada'];
 const langSel=(id,cur)=>`<select id="${id}" required><option value="">Select a language</option>${LANGS.map(l=>`<option ${cur===l?'selected':''}>${l}</option>`).join('')}</select>`;
 const langVal=sel=>$(sel).value;
