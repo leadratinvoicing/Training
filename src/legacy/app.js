@@ -56,6 +56,8 @@ const fWhen=ms=>new Date(ms).toLocaleString('en-IN',{day:'numeric',month:'short'
 /* Company (tenant) rules, mirrored from the server: 7-day pause after any booking, and no Admin + User Training on the same date. */
 const tLock=()=>{const t=me.tenant;return t&&+t.lockUntil>Date.now()?t:null};
 const clash=(k,tid=S.track)=>{if(isPool(tid))return false;const d=me.tenant&&me.tenant.dates&&me.tenant.dates[k];return !!d&&d.includes(grpOf(tid)==='admin'?'user':'admin')};
+/* One training per day: dates when this company (or this browser) already has a booking, pool refreshers included. */
+const busy=k=>!!(me.tenant&&(me.tenant.busy||[]).includes(k))||myItems().some(i=>i.date===k&&i.status!=='cancelled');
 const certImg=new Map();
 
 const taken=sid=>seats.get(sid)||new Map();
@@ -119,10 +121,11 @@ function rBoard(){
   return `<div class="card st${t.pool?' pool':''}"><span class="k">${esc(k)}</span><h3>${esc(h)}</h3><span class="badge ${cls}">${esc(st.label)}</span><span class="when">${esc(st.note)}</span>${sched}${act}</div>`};
  const certCard=p=>{const c=certState(p);
   return `<div class="card st cert"><span class="k">Academy certification</span><h3>${esc(PROG[p])} certificate</h3><span class="badge ${c.k==='cd'?'b-cd':c.k==='cp'?'b-cp':'b-pend'}">${esc(c.label)}</span><span class="when">${c.k==='cd'?'Issued '+esc(fDate(c.cert.issued)):c.k==='cp'?'Complete the Academy program':'Complete '+esc(PROG[p])+' first'}</span>${c.k==='cd'?'<a class="btn sm pri" href="#certificates">View certificate</a>':c.k==='cp'?'<a class="btn sm" href="#certify">Start certification</a>':''}</div>`};
- /* Two sections: Admin Training (parts 1–3, refresher, certificate) and User Training (training, refresher, certificate). */
- const sec=p=>{const ts=TRACKS.filter(t=>t.grp===p);
-  return `<section class="pgrp pg-${p}" aria-label="${esc(PROG[p])}"><div class="pgh"><h3>${esc(PROG[p])}</h3><span class="mut">${p==='admin'?'3 parts for CRM admins':'45 minutes for every user'}</span></div><div class="pcards">${ts.filter(t=>!t.pool).map(card).join('')}${ts.filter(t=>t.pool).map(card).join('')}${certCard(p)}</div></section>`};
- $('#board').innerHTML=sec('admin')+sec('user');
+ /* Two sections: Admin Training (parts 1–3, refresher, certificate) and User Training (training, refresher, certificate).
+    The booking panel opens inside the section of the training being booked (see placeBook). */
+ const cards=p=>{const ts=TRACKS.filter(t=>t.grp===p);return ts.filter(t=>!t.pool).map(card).join('')+ts.filter(t=>t.pool).map(card).join('')+certCard(p)};
+ $('#pcAdmin').innerHTML=cards('admin');$('#pcUser').innerHTML=cards('user');
+ placeBook();
  const its=myItems(),anySch=its.some(i=>i.status==='confirmed'),anyDone=its.some(i=>i.status==='attended'),anyCert=myCerts().length>0;
  const step=anyCert?5:anyDone?4:anySch?3:its.length?2:1;
  [...$('#journey').children].forEach((li,i)=>{li.className=i+1<step||(anyCert&&i===4)?'done':i+1===step?'cur':'';li.firstElementChild.textContent=i+1<step||(anyCert&&i===4)?'✓':String(i+1)});
@@ -139,13 +142,13 @@ function rTracks(){
  $('#tracks').innerHTML=S.grp?part(S.grp)+swLink(S.grp,'modules'):part('admin')+part('user');
 }
 function dayState(k,min){
- if(k<min||clash(k))return['',0];
+ if(k<min||clash(k)||busy(k))return['',0];
  const ss=forTD(S.track,k).filter(s=>!isPast(s));if(!ss.length)return['',0];
  const st=ss.map(s=>status(s)[0]);return[st.includes('ok')?'ok':st.includes('warn')?'warn':'full',ss.length];
 }
 function pickDefaultDate(){
  const e=elig(S.track);if(!e.ok){S.date=null;return}
- const ok=k=>k>=e.min&&!clash(k)&&forTD(S.track,k).some(s=>!isPast(s));
+ const ok=k=>k>=e.min&&!clash(k)&&!busy(k)&&forTD(S.track,k).some(s=>!isPast(s));
  if(S.date&&ok(S.date))return;
  S.date=null;for(let i=0;i<DAYS;i++){const k=addD(today(),i);if(ok(k)){S.date=k;break}}
 }
@@ -166,9 +169,8 @@ function rDT(){
  const times=!S.date?`<div class="empty">No open dates for ${esc(T(S.track).name)} in the next ${DAYS} days. Check back soon.</div>`:ss.map(s=>{const [c,t]=status(s);const pct=s.cap?Math.round((s.cap-left(s))/s.cap*100):0;
   return `<button class="pill" data-s="${esc(s.id)}" aria-pressed="${s.id===S.sid}" ${c==='full'?'disabled':''}><b>${esc(range(s))}</b>${s.lang?`<span class="chip lang">${esc(s.lang)}</span>`:''}<span class="chip ${c}">${esc(t)}</span><span class="mbar"><i style="width:${pct}%"></i></span></button>`}).join('');
  const sl=$('#dates')?.scrollLeft||0;
- const clashN=Array.from({length:DAYS},(_,i)=>addD(today(),i)).some(k=>clash(k));
- const otherG=grpOf(S.track)==='admin'?'User Training':'Admin Training';
- $('#dtArea').innerHTML=`${e.note?`<p class="minnote">${esc(e.note)}</p>`:''}${clashN?`<p class="minnote">Dates when your company already has ${otherG} are greyed out: Admin and User Training can't be on the same day.</p>`:''}<div class="dh"><b>${esc(S.date?fDate(S.date):'Choose a date')}</b><div class="dnav"><button id="dPrev" aria-label="Earlier dates">‹</button><button id="dNext" aria-label="Later dates">›</button></div></div><div class="dstrip" id="dates" role="group" aria-label="Choose a date">${h}</div><div class="times" id="times">${times}</div>`;
+ const busyN=Array.from({length:DAYS},(_,i)=>addD(today(),i)).some(k=>busy(k));
+ $('#dtArea').innerHTML=`${e.note?`<p class="minnote">${esc(e.note)}</p>`:''}${busyN?`<p class="minnote">Dates when your company already has a training are greyed out: only one training can be booked per day.</p>`:''}<div class="dh"><b>${esc(S.date?fDate(S.date):'Choose a date')}</b><div class="dnav"><button id="dPrev" aria-label="Earlier dates">‹</button><button id="dNext" aria-label="Later dates">›</button></div></div><div class="dstrip" id="dates" role="group" aria-label="Choose a date">${h}</div><div class="times" id="times">${times}</div>`;
  const ds=$('#dates');ds.scrollLeft=sl;if(!sl){const c=ds.querySelector('[aria-pressed=true]');if(c)ds.scrollLeft=c.offsetLeft-ds.offsetLeft-8}
 }
 
@@ -210,7 +212,7 @@ function rCur(){
  $('#curriculum .cur2').classList.toggle('single',!!S.grp);
  $('#curSw').innerHTML=S.grp?swLink(S.grp,'modules'):'';
 }
-document.addEventListener('click',e=>{const b=e.target.closest('[data-sw]');if(b)setGrp(b.dataset.sw)});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-sw]');if(!b)return;const inPanel=!!b.closest('#book');setGrp(b.dataset.sw);if(inPanel)requestAnimationFrame(toDates)});
 
 /* ---------- training documents & links ---------- */
 const DOCIC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>';
@@ -231,9 +233,14 @@ $('#docList').addEventListener('click',async e=>{
  catch(err){if(w)w.close();lb.textContent=(err&&err.message)||'Could not open'}
 });
 
+/* Booking panel: hidden until a training is chosen, then shown inside that training's section of My progress. */
+let bookOpen=false;
+function placeBook(){const b=$('#book'),g=grpOf(S.track),slot=$(g==='user'?'#bkUser':'#bkAdmin');b.classList.toggle('hide',!bookOpen);if(bookOpen&&b.parentElement!==slot)slot.appendChild(b);$('#bkH').textContent=`Book ${PROG[g]}`;document.querySelectorAll('.pgrp').forEach(x=>x.classList.toggle('booking',bookOpen&&x.contains(b)))}
+function closeBook(){bookOpen=false;S.sid=null;S.sel=[];toast='';rAll();$('#status').scrollIntoView({behavior:'smooth'})}
+$('#bkClose').onclick=closeBook;
 /* After a training is chosen, bring the date & time calendar into view (below the sticky top bar). */
 function toDates(){const c=$('#dtArea').closest('.card')||$('#dtArea');const top=c.getBoundingClientRect().top+scrollY-(($('.top')||{}).offsetHeight||0)-($('.snav')||{offsetHeight:0}).offsetHeight-12;scrollTo({top,behavior:'smooth'})}
-function goBook(tid){S.grp=grpOf(tid);S.track=tid;S.sid=null;S.sel=[];toast='';pickDefaultDate();rAll();requestAnimationFrame(toDates)}
+function goBook(tid){bookOpen=true;S.grp=grpOf(tid);S.track=tid;S.sid=null;S.sel=[];toast='';pickDefaultDate();rAll();requestAnimationFrame(toDates)}
 const LANGS=['English','Hindi','Marathi','Kannada'];
 const langSel=(id,cur)=>`<select id="${id}" required><option value="">Select a language</option>${LANGS.map(l=>`<option ${cur===l?'selected':''}>${l}</option>`).join('')}</select>`;
 const langVal=sel=>$(sel).value;
@@ -330,6 +337,7 @@ $('#bookBtn').onclick=async()=>{
  const s=curS(),btn=$('#bookBtn');if(!s)return;
  if(!db||!uid){$('#polErr').textContent='Booking needs a signed-in view of this page with booking access.';return}
  const e=elig(s.track);if(!e.ok||s.date<e.min){$('#polErr').textContent=e.ok?`This training can only be booked from ${fDate(e.min)}.`:e.title;return}
+ if(busy(s.date)){$('#polErr').textContent='Your company already has a training on this date. Only one training can be booked per day.';return}
  if(clash(s.date,s.track)){$('#polErr').textContent='Your company already has '+(grpOf(s.track)==='admin'?'User':'Admin')+' Training on this date. Admin and User Training can\'t be on the same day.';return}
  btn.disabled=true;btn.textContent='Reserving seats…';$('#polErr').textContent='';
  const nums=[...S.sel].sort((a,b)=>a-b),bid=rid('LR-',6);

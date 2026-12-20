@@ -155,16 +155,18 @@ function fmtDay(ymd) {
   const [y, m, d] = ymd.split('-').map(Number);
   return new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(Date.UTC(y, m - 1, d)));
 }
-/** { company, last, lockUntil, dates: { 'YYYY-MM-DD': ['admin'|'user', ...] } } for the tenant of who ({ subdomain, company }), or null. */
+/** { company, last, lockUntil, dates: { 'YYYY-MM-DD': ['admin'|'user', ...] }, busy: ['YYYY-MM-DD', ...] } for the tenant of who
+    ({ subdomain, company }), or null. busy: every date with a booking, pool refreshers included (one training per day). */
 function tenantInfo(D, who, now = Date.now()) {
   const key = tenantKey(who);
   if (!key) return null;
+  const busy = [...new Set(D.bookings.filter((b) => b.status !== 'cancelled' && tenantKey(b) === key).map((b) => b.date))].sort();
   // Pool refresher bookings are open to everyone: they neither start nor count toward the 7-day pause or the same-day rule.
   const bs = D.bookings.filter((b) => b.status !== 'cancelled' && !POOL.includes(b.track) && tenantKey(b) === key);
   const last = bs.reduce((m, b) => Math.max(m, +b.at || 0), 0);
   const dates = {};
   bs.forEach((b) => { const g = grpOf(b.track); (dates[b.date] = dates[b.date] || []); if (!dates[b.date].includes(g)) dates[b.date].push(g); });
-  return { company: tenantName(who), last, lockUntil: last && last + TENANT_LOCK_MS > now ? last + TENANT_LOCK_MS : 0, dates };
+  return { company: tenantName(who), last, lockUntil: last && last + TENANT_LOCK_MS > now ? last + TENANT_LOCK_MS : 0, dates, busy };
 }
 
 /* ---------------- training documents ----------------
@@ -351,6 +353,9 @@ export function createCore(store) {
       const cap = +s.cap || 0, taken = {};
       D.bookings.forEach((b) => { if (b.sid === s.id && b.status !== 'cancelled') seatsOf(b).forEach((n) => { taken[n] = 1; }); });
       for (const n of nums) if (n > cap || taken[n]) return { ok: false, code: 'taken', n };
+      // One training per day for a company (or browser), pool refreshers included.
+      const tiDay = tenantInfo(D, form);
+      if ((tiDay && tiDay.busy.includes(s.date)) || D.bookings.some((b) => b.token === token && b.status !== 'cancelled' && b.date === s.date)) return { ok: false, code: 'tenant_date', msg: (tiDay ? tiDay.company : 'Your team') + ' already has a training on ' + fmtDay(s.date) + '. Only one training can be booked per day, so please pick another date.' };
       if (!pool) {
         const e = elig(D, token, track);
         if (!e.ok) return { ok: false, msg: e.msg };
