@@ -9,7 +9,14 @@ const TRACKS=[
  {id:'p1',grp:'admin',name:'Admin Training – Part 1',short:'Part 1',sub:'Basic Setup & Configuration',dur:90,max:5},
  {id:'p2',grp:'admin',name:'Admin Training – Part 2',short:'Part 2',sub:'Reports & Data Analysis',dur:90,max:5},
  {id:'p3',grp:'admin',name:'Admin Training – Part 3',short:'Part 3',sub:'Advanced Features & Process Understanding',dur:120,max:5},
- {id:'user',grp:'user',name:'User Training',short:'User',sub:'Mobile & Web App basics · 45 min',dur:45,max:10}];
+ {id:'user',grp:'user',name:'User Training',short:'User',sub:'Mobile & Web App basics · 45 min',dur:45,max:10},
+ /* Pool refresher trainings: open to every client, no booking rules, fixed language per session. */
+ {id:'ra',grp:'admin',pool:1,name:'Admin Refresher Training',short:'Refresher',sub:'Pool training · Wed 4:30 PM Hindi · Thu 4:30 PM English',dur:60,max:5},
+ {id:'ru',grp:'user',pool:1,name:'User Refresher Training',short:'Refresher',sub:'Pool training · Wed 11 AM English · Thu 11 AM Hindi',dur:60,max:10}];
+/* An 'admin' session is an Admin Training slot: its first booking sets which part it teaches (s.part). */
+const SLOT={id:'admin',grp:'admin',name:'Admin Training slot',short:'Admin',sub:'Any part · set by the first booking',dur:120,max:5};
+const PARTS=['p1','p2','p3'];
+const isPool=t=>!!(TRACKS.find(x=>x.id===t)||{}).pool;
 const PROG={admin:'Admin Training',user:'User Training'};
 const DAYS=50;
 const $=s=>document.querySelector(s);
@@ -25,11 +32,12 @@ const mins=t=>{const [h,m]=String(t).split(':').map(Number);return h*60+m};
 const endT=(t,d)=>{const x=mins(t)+(+d||60);return `${pad(Math.floor(x/60)%24)}:${pad(x%60)}`};
 const range=s=>`${fTime(s.time)} – ${fTime(endT(s.time,s.dur))}`;
 const lbl=n=>'S-'+pad(n);
-const T=id=>TRACKS.find(t=>t.id===id)||{id,name:String(id),short:String(id),sub:'',grp:'user',dur:60,max:5};
+const T=id=>TRACKS.find(t=>t.id===id)||(id==='admin'?SLOT:null)||{id,name:String(id),short:String(id),sub:'',grp:'user',dur:60,max:5};
 const today=()=>ymd(new Date());
 const nowMin=()=>{const d=new Date();return d.getHours()*60+d.getMinutes()};
 const rid=(p,n)=>{const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let s='';for(const x of crypto.getRandomValues(new Uint8Array(n)))s+=a[x%a.length];return p+s};
 const SEATART='<svg viewBox="0 0 92 72" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M8 14 Q46 -2 84 14" stroke-linecap="round"/><g fill="currentColor" stroke="none" opacity=".25"><rect x="8" y="30" width="16" height="14" rx="4"/><rect x="30" y="30" width="16" height="14" rx="4"/><rect x="52" y="30" width="16" height="14" rx="4"/><rect x="74" y="30" width="16" height="14" rx="4"/><rect x="8" y="52" width="16" height="14" rx="4"/><rect x="52" y="52" width="16" height="14" rx="4"/><rect x="74" y="52" width="16" height="14" rx="4"/></g><rect x="30" y="52" width="16" height="14" rx="4" fill="currentColor" stroke="none"/></svg>';
+const POOLIC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 3v5h5"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 21v-5h-5"/></svg>';
 const USERIC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14.8c1.6.8 2.6 2.5 3 5.2"/></svg>';
 const MEDAL='<svg viewBox="0 0 96 96" fill="none" stroke="currentColor" stroke-width="4" aria-hidden="true"><path d="M30 8l10 26M66 8L56 34" stroke-linecap="round"/><circle cx="48" cy="58" r="26"/><circle cx="48" cy="58" r="16" opacity=".35"/><path d="M41 58l5 5 9-10" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
@@ -38,14 +46,14 @@ const sessions=new Map(), seats=new Map();
 let accounts=[], me={profile:null,items:{},certs:{}}, cfg={}, gotSessions=false, toast='', adminOpen=false, openSeatsOf=new Set(), openAcc=new Set(), sheetOpen=false;
 const S={track:'p1',grp:null,date:null,sid:null,count:1,sel:[],form:null,last:null};
 let docs=[], moveOpen=null;
-const grpOf=t=>t==='user'?'user':'admin';
+const grpOf=t=>t==='user'||t==='ru'?'user':'admin';
 /* Client account from /book/start (subdomain, email, mobile in E.164). */
 const client=()=>{try{const c=JSON.parse(localStorage.getItem('lr_client')||'null');return c&&c.subdomain&&c.mobile?c:null}catch{return null}};
 const fPhone=m=>{const s=String(m||'');const x=s.match(/^\+(91)(\d{5})(\d{5})$/);return x?`+${x[1]} ${x[2]} ${x[3]}`:s};
 const fWhen=ms=>new Date(ms).toLocaleString('en-IN',{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'});
 /* Company (tenant) rules, mirrored from the server: 7-day pause after any booking, and no Admin + User Training on the same date. */
 const tLock=()=>{const t=me.tenant;return t&&+t.lockUntil>Date.now()?t:null};
-const clash=(k,tid=S.track)=>{const d=me.tenant&&me.tenant.dates&&me.tenant.dates[k];return !!d&&d.includes(grpOf(tid)==='admin'?'user':'admin')};
+const clash=(k,tid=S.track)=>{if(isPool(tid))return false;const d=me.tenant&&me.tenant.dates&&me.tenant.dates[k];return !!d&&d.includes(grpOf(tid)==='admin'?'user':'admin')};
 const certImg=new Map();
 
 const taken=sid=>seats.get(sid)||new Map();
@@ -53,7 +61,13 @@ const left=s=>Math.max(0,(+s.cap||0)-[...taken(s.id).keys()].filter(n=>n<=s.cap)
 const isPast=s=>s.date<today()||(s.date===today()&&mins(s.time)<=nowMin());
 const isPastDT=(d,t)=>d<today()||(d===today()&&mins(t)<=nowMin());
 const list=()=>[...sessions.values()];
-const forTD=(t,d)=>list().filter(s=>s.track===t&&s.date===d&&s.status!=='closed').sort((a,b)=>mins(a.time)-mins(b.time));
+/* Can session s take a booking for training t? An Admin Training slot takes any part until its first booking. */
+const fitsT=(s,t)=>s.track===t||(s.track==='admin'&&PARTS.includes(t)&&(!s.part||s.part===t));
+/* Session s as seen when booking training t (an Admin slot shows the part's name and length). */
+const asT=(s,t)=>s&&s.track==='admin'&&PARTS.includes(t)?{...s,track:t,dur:T(t).dur}:s;
+const forTD=(t,d)=>list().filter(s=>fitsT(s,t)&&s.date===d&&s.status!=='closed').map(s=>asT(s,t)).sort((a,b)=>mins(a.time)-mins(b.time));
+/* The session picked in the booking flow, as seen for the chosen training. */
+const curS=()=>{const s=sessions.get(S.sid);return s&&fitsT(s,S.track)?asT(s,S.track):null};
 const myItems=()=>Object.values(me.items||{}).filter(x=>x&&x.bid);
 const myCerts=()=>Object.values(me.certs||{}).filter(c=>c&&c.cid&&c.status!=='revoked');
 
@@ -68,12 +82,14 @@ function trackState(tid,items=myItems()){
  const miss=mine.filter(i=>i.status==='noshow').sort((a,b)=>b.date.localeCompare(a.date));
  if(conf.length){const c=conf[0];return{k:'sch',label:'Training Scheduled',item:c,note:isPastDT(c.date,c.time)?'Awaiting attendance update':`${fDate(c.date)} · ${fTime(c.time)} IST`}}
  if(att.length)return{k:'done',label:'Training Completed',item:att[0],note:`Attended ${fDate(att[0].date)}`};
+ if(isPool(tid))return{k:'pend',label:'Open to all',note:'No booking limits · join any session'};
  if(miss.length){const until=addD(miss[0].date,7);if(until>today())return{k:'miss',label:'Missed · rebook after 7 days',item:miss[0],note:`Next slot opens ${fDate(until)}`,until}}
  return{k:'pend',label:'Training Pending',note:'Not booked yet'};
 }
 function anchorDate(tid){const st=trackState(tid);return st.item&&(st.k==='sch'||st.k==='done')?st.item.date:null}
 function elig(tid){
  const st=trackState(tid);let min=today();
+ if(isPool(tid))return{ok:true,min,note:'Pool training: open to every client without any booking limits. Each session is held in the language shown.'};
  if(st.k==='sch')return{ok:false,title:`${T(tid).short} is already scheduled`,why:st.note+'. You can book the next step once this one is on your calendar.'};
  if(st.k==='done'&&tid!=='user')return{ok:false,title:`${T(tid).short} completed`,why:'Well done. Move on to the next part or your certification.'};
  const tl=tLock();if(tl)return{ok:false,title:'Booking paused for 7 days',why:`A training was booked for ${tl.company} on ${fWhen(tl.last)}. Your company can book again from ${fWhen(tl.lockUntil)}. Contact your Leadrat trainer if you need a change.`};
@@ -85,19 +101,26 @@ function elig(tid){
 function certState(prog){
  const c=myCerts().filter(x=>x.program===prog).sort((a,b)=>b.issued.localeCompare(a.issued))[0];
  if(c)return{k:'cd',label:'Certification Completed',cert:c};
- const done=TRACKS.filter(t=>t.grp===prog).some(t=>trackState(t.id).k==='done');
+ const done=TRACKS.filter(t=>t.grp===prog&&!t.pool).some(t=>trackState(t.id).k==='done');
  return done?{k:'cp',label:'Certification Pending'}:{k:'lock',label:'Unlocks after training'};
 }
 
 /* ---------- progress board & journey ---------- */
 function rBoard(){
- const cards=TRACKS.map(t=>{const st=trackState(t.id),e=elig(t.id);
-  const cls={pend:'b-pend',sch:'b-sch',done:'b-done',miss:'b-miss'}[st.k];
-  const act=st.k==='sch'?`<button class="btn sm" data-tk="${esc(st.item.bid)}">View ticket</button>`:e.ok?`<button class="btn sm ${st.k==='pend'&&t.id!=='user'?'pri':''}" data-book="${t.id}">${st.k==='done'?'Book another batch':'Book slot'}</button>`:st.k==='done'?'':`<span class="mut" style="font-size:13px">${esc(e.title)}</span>`;
-  return `<div class="card st"><span class="k">${esc(t.grp==='admin'?'Admin Training':'User Training · 45 min')}</span><h3>${esc(t.grp==='admin'?t.short+' · '+t.sub:t.sub.split(' · ')[0])}</h3><span class="badge ${cls}">${esc(st.label)}</span><span class="when">${esc(st.note)}</span>${act}</div>`});
- for(const p of ['admin','user']){const c=certState(p);
-  cards.push(`<div class="card st cert"><span class="k">Academy certification</span><h3>${esc(PROG[p])} certificate</h3><span class="badge ${c.k==='cd'?'b-cd':c.k==='cp'?'b-cp':'b-pend'}">${esc(c.label)}</span><span class="when">${c.k==='cd'?'Issued '+esc(fDate(c.cert.issued)):c.k==='cp'?'Complete the Academy program':'Complete '+esc(PROG[p])+' first'}</span>${c.k==='cd'?'<a class="btn sm pri" href="#certificates">View certificate</a>':c.k==='cp'?'<a class="btn sm" href="#certify">Start certification</a>':''}</div>`)}
- $('#board').innerHTML=cards.join('');
+ const card=t=>{const st=trackState(t.id),e=elig(t.id);
+  const cls={pend:t.pool?'b-sch':'b-pend',sch:'b-sch',done:'b-done',miss:'b-miss'}[st.k];
+  const book=lb=>`<button class="btn sm" data-book="${t.id}">${lb}</button>`;
+  const act=st.k==='sch'?`<div class="acts"><button class="btn sm" data-tk="${esc(st.item.bid)}">View ticket</button>${t.pool?book('Book another'):''}</div>`:e.ok?`<button class="btn sm ${st.k==='pend'&&PARTS.includes(t.id)?'pri':''}" data-book="${t.id}">${st.k==='done'?'Book another batch':t.pool?'Join a session':'Book slot'}</button>`:st.k==='done'?'':`<span class="mut" style="font-size:13px">${esc(e.title)}</span>`;
+  const k=t.pool?'Pool training · '+t.dur+' min':PARTS.includes(t.id)?T(t.id).dur+' min':'45 min';
+  const h=t.pool?t.name:PARTS.includes(t.id)?t.short+' · '+t.sub:t.sub.split(' · ')[0];
+  const sched=t.pool?`<span class="when pool-when">${esc(t.sub.split(' · ').slice(1).join(' · '))}</span>`:'';
+  return `<div class="card st${t.pool?' pool':''}"><span class="k">${esc(k)}</span><h3>${esc(h)}</h3><span class="badge ${cls}">${esc(st.label)}</span><span class="when">${esc(st.note)}</span>${sched}${act}</div>`};
+ const certCard=p=>{const c=certState(p);
+  return `<div class="card st cert"><span class="k">Academy certification</span><h3>${esc(PROG[p])} certificate</h3><span class="badge ${c.k==='cd'?'b-cd':c.k==='cp'?'b-cp':'b-pend'}">${esc(c.label)}</span><span class="when">${c.k==='cd'?'Issued '+esc(fDate(c.cert.issued)):c.k==='cp'?'Complete the Academy program':'Complete '+esc(PROG[p])+' first'}</span>${c.k==='cd'?'<a class="btn sm pri" href="#certificates">View certificate</a>':c.k==='cp'?'<a class="btn sm" href="#certify">Start certification</a>':''}</div>`};
+ /* Two sections: Admin Training (parts 1–3, refresher, certificate) and User Training (training, refresher, certificate). */
+ const sec=p=>{const ts=TRACKS.filter(t=>t.grp===p);
+  return `<section class="pgrp pg-${p}" aria-label="${esc(PROG[p])}"><div class="pgh"><h3>${esc(PROG[p])}</h3><span class="mut">${p==='admin'?'3 parts for CRM admins':'45 minutes for every user'}</span></div><div class="pcards">${ts.filter(t=>!t.pool).map(card).join('')}${ts.filter(t=>t.pool).map(card).join('')}${certCard(p)}</div></section>`};
+ $('#board').innerHTML=sec('admin')+sec('user');
  const its=myItems(),anySch=its.some(i=>i.status==='confirmed'),anyDone=its.some(i=>i.status==='attended'),anyCert=myCerts().length>0;
  const step=anyCert?5:anyDone?4:anySch?3:its.length?2:1;
  [...$('#journey').children].forEach((li,i)=>{li.className=i+1<step||(anyCert&&i===4)?'done':i+1===step?'cur':'';li.firstElementChild.textContent=i+1<step||(anyCert&&i===4)?'✓':String(i+1)});
@@ -109,7 +132,7 @@ function rBoard(){
 function rTracks(){
  const g=grp=>TRACKS.filter(t=>t.grp===grp).map(t=>{const st=trackState(t.id),e=elig(t.id);
   const tag=st.k==='done'?'<span class="tag ok">Done</span>':st.k==='sch'?'<span class="tag ok">Booked</span>':!e.ok?'<span class="tag lk">Locked</span>':st.k==='miss'?'<span class="tag lk">Wait</span>':`<span class="tag">${t.dur} min</span>`;
-  return `<button class="trk" data-t="${t.id}" aria-pressed="${t.id===S.track}"><i class="ic">${t.grp==='user'?USERIC:t.short.slice(-1)}</i><strong>${esc(t.grp==='admin'?t.short:t.name)}</strong><small>${esc(t.sub)}</small>${tag}</button>`}).join('');
+  return `<button class="trk" data-t="${t.id}" aria-pressed="${t.id===S.track}"><i class="ic">${t.pool?POOLIC:t.grp==='user'?USERIC:t.short.slice(-1)}</i><strong>${esc(t.pool?t.name:t.grp==='admin'?t.short:t.name)}</strong><small>${esc(t.sub)}</small>${tag}</button>`}).join('');
  const part=grp=>`<div class="grp">${PROG[grp]}</div><div class="tracks">${g(grp)}</div>`;
  $('#tracks').innerHTML=S.grp?part(S.grp)+swLink(S.grp,'modules'):part('admin')+part('user');
 }
@@ -139,7 +162,7 @@ function rDT(){
   h+=`<button class="day" data-d="${k}" aria-pressed="${k===S.date}" ${n?'':'disabled'} aria-label="${esc(fDate(k))}, ${n} sessions"><small>${i===0?'Today':d.toLocaleDateString('en-IN',{weekday:'short'})}</small><b>${d.getDate()}</b><small>${d.toLocaleDateString('en-IN',{month:'short'})}</small><i class="${c}"></i></button>`}
  const ss=S.date?forTD(S.track,S.date):[];
  const times=!S.date?`<div class="empty">No open dates for ${esc(T(S.track).name)} in the next ${DAYS} days. Check back soon.</div>`:ss.map(s=>{const [c,t]=status(s);const pct=s.cap?Math.round((s.cap-left(s))/s.cap*100):0;
-  return `<button class="pill" data-s="${esc(s.id)}" aria-pressed="${s.id===S.sid}" ${c==='full'?'disabled':''}><b>${esc(range(s))}</b><span class="chip ${c}">${esc(t)}</span><span class="mbar"><i style="width:${pct}%"></i></span></button>`}).join('');
+  return `<button class="pill" data-s="${esc(s.id)}" aria-pressed="${s.id===S.sid}" ${c==='full'?'disabled':''}><b>${esc(range(s))}</b>${s.lang?`<span class="chip lang">${esc(s.lang)}</span>`:''}<span class="chip ${c}">${esc(t)}</span><span class="mbar"><i style="width:${pct}%"></i></span></button>`}).join('');
  const sl=$('#dates')?.scrollLeft||0;
  const clashN=Array.from({length:DAYS},(_,i)=>addD(today(),i)).some(k=>clash(k));
  const otherG=grpOf(S.track)==='admin'?'User Training':'Admin Training';
@@ -149,8 +172,8 @@ function rDT(){
 
 /* ---------- booking: seats ---------- */
 function rGrid(){
- const s=sessions.get(S.sid);
- if(!s||s.track!==S.track||s.date!==S.date){S.sid=null;S.sel=[];$('#grid').innerHTML=`<div class="place">${SEATART}<b>Pick a date and time</b><span>Your seat map appears here, updated live as other clients book.</span></div>`;rBar();return}
+ const s=curS();
+ if(!s||s.date!==S.date){S.sid=null;S.sel=[];$('#grid').innerHTML=`<div class="place">${SEATART}<b>Pick a date and time</b><span>Your seat map appears here, updated live as other clients book.</span></div>`;rBar();return}
  const tk=taken(s.id),l=left(s),maxC=Math.max(1,Math.min(T(s.track).max,l));
  if(S.count>maxC){S.count=maxC;S.sel=S.sel.slice(-S.count)}
  let g='';for(let n=1;n<=(+s.cap||0);n++){const b=tk.has(n),on=S.sel.includes(n);
@@ -165,7 +188,7 @@ function rGrid(){
  rBar();
 }
 function rBar(){
- const s=sessions.get(S.sid);
+ const s=curS();
  $('#bar').classList.toggle('on',!!s&&!sheetOpen);
  if(!s)return;
  $('#bTrk').textContent=T(s.track).name;
@@ -244,7 +267,7 @@ $('#dtArea').addEventListener('click',e=>{
 });
 $('#dtArea').addEventListener('keydown',e=>{if(!e.target.closest('.day'))return;if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const bs=[...document.querySelectorAll('.day:not(:disabled)')];const n=bs[bs.indexOf(document.activeElement)+(e.key==='ArrowRight'?1:-1)];if(n){n.focus();n.scrollIntoView({block:'nearest',inline:'nearest'});e.preventDefault()}}});
 $('#grid').addEventListener('click',e=>{
- const s=sessions.get(S.sid);if(!s)return;
+ const s=curS();if(!s)return;
  if(e.target.closest('#cMinus')){S.count=Math.max(1,S.count-1);S.sel=S.sel.slice(-S.count);rGrid();return}
  if(e.target.closest('#cPlus')){S.count=Math.min(T(s.track).max,Math.max(1,left(s)),S.count+1);rGrid();return}
  if(e.target.closest('#autoPick')){const tk=taken(s.id);S.sel=[];for(let n=1;n<=s.cap&&S.sel.length<S.count;n++)if(!tk.has(n))S.sel.push(n);toast='';rGrid();return}
@@ -262,24 +285,24 @@ $('#ovX').onclick=closeOv;$('#povX').onclick=()=>pov.classList.add('hide');$('#p
 ov.addEventListener('click',e=>{if(e.target===ov)closeOv()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!pov.classList.contains('hide'))pov.classList.add('hide');else if(!ov.classList.contains('hide'))closeOv()}});
 $('#contBtn').onclick=()=>{
- const s=sessions.get(S.sid);if(!s||S.sel.length!==S.count)return;
+ const s=curS();if(!s||S.sel.length!==S.count)return;
  const cl=client();if(!cl){location.href='/book/start';return}
  const lang=LANGS.includes(S.lang)?S.lang:LANGS.includes(me.profile?.lang)?me.profile.lang:'';
  const row=(k,v)=>`<div><dt>${k}</dt><dd>${v}</dd></div>`;
  $('#dlgT').textContent='Review your booking';
  $('#dlgB').innerHTML=`<form id="dForm" style="display:grid;gap:14px" novalidate>
   <dl class="rv">${row('Training',esc(T(s.track).name)+'<br><span class="mut">'+esc(T(s.track).sub)+'</span>')}${row('Date',esc(fDate(s.date)))}${row('Time',esc(range(s))+' IST')}${row('Seats',esc([...S.sel].sort((a,b)=>a-b).map(lbl).join(', ')))}${row('Leadrat account',esc(cl.subdomain)+'.leadrat.com')}${row('Email',esc(cl.email))}${row('Mobile',esc(fPhone(cl.mobile)))}</dl>
-  <label class="f">Training language *<span style="display:contents">${langSel('fLang',lang)}</span></label>
+  ${s.lang?`<p class="mut" style="margin:0">This pool training is held in <b>${esc(s.lang)}</b>.</p>`:`<label class="f">Training language *<span style="display:contents">${langSel('fLang',lang)}</span></label>`}
   <p class="err" id="fErr" role="alert"></p>
   <div class="btns"><button class="btn pri" type="submit">Proceed →</button><button class="btn" type="button" id="fBack">Change seats</button><a class="linkbtn" href="/book/start" style="align-self:center">Change account details</a></div>
  </form>`;
- openOv();(lang?$('#dForm button[type=submit]'):$('#fLang')).focus();
+ openOv();(lang||s.lang?$('#dForm button[type=submit]'):$('#fLang')).focus();
 };
 $('#dlgB').addEventListener('click',e=>{if(e.target.closest('#fBack'))closeOv();if(e.target.closest('#again')){closeOv();S.sel=[];S.form=null;rGrid();$('#status').scrollIntoView({behavior:'smooth'})}if(e.target.closest('#icsBtn'))ics(S.last);if(e.target.closest('#copyBtn'))copyRcpt(S.last)});
 $('#dlgB').addEventListener('submit',e=>{
  e.preventDefault();
  const cl=client();if(!cl){location.href='/book/start';return}
- const lang=langVal('#fLang');if(!lang){$('#fErr').textContent='Choose the language for your training.';$('#fLang').focus();return}
+ const fs=curS(),lang=fs&&fs.lang?fs.lang:langVal('#fLang');if(!lang){$('#fErr').textContent='Choose the language for your training.';$('#fLang').focus();return}
  const p=me.profile||{};
  // Company and contact come from earlier bookings if there are any; the server falls back to the subdomain.
  const f={company:p.company||'',contact:p.contact||'',subdomain:cl.subdomain,mobile:cl.mobile,email:cl.email,lang,trainees:'',focus:''};
@@ -300,14 +323,14 @@ async function reserve(s,nums,bid){
  return refs.map(x=>x.ref);
 }
 $('#bookBtn').onclick=async()=>{
- const s=sessions.get(S.sid),btn=$('#bookBtn');if(!s)return;
+ const s=curS(),btn=$('#bookBtn');if(!s)return;
  if(!db||!uid){$('#polErr').textContent='Booking needs a signed-in view of this page with booking access.';return}
  const e=elig(s.track);if(!e.ok||s.date<e.min){$('#polErr').textContent=e.ok?`This training can only be booked from ${fDate(e.min)}.`:e.title;return}
  if(clash(s.date,s.track)){$('#polErr').textContent='Your company already has '+(grpOf(s.track)==='admin'?'User':'Admin')+' Training on this date. Admin and User Training can\'t be on the same day.';return}
  btn.disabled=true;btn.textContent='Reserving seats…';$('#polErr').textContent='';
  const nums=[...S.sel].sort((a,b)=>a-b),bid=rid('LR-',6);
  try{
-  const r=await db.book({sid:s.id,seats:nums,form:S.form});
+  const r=await db.book({sid:s.id,track:s.track,seats:nums,form:S.form});
   if(!r||!r.ok){if(r&&r.code==='taken')throw new Taken(r.n);throw new Error(r&&r.msg||'Could not complete the booking. Please try again.')}
   const item=r.item,bid=item.bid,profile={company:item.company,contact:item.contact,email:item.email,lang:item.lang};
   me.items={...me.items,[bid]:item};me.profile=profile;
@@ -410,10 +433,13 @@ $('#certs').addEventListener('click',async e=>{
 });
 
 /* ---------- admin ---------- */
-$('#cTrack').innerHTML=TRACKS.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('');
+$('#cTrack').innerHTML=[SLOT,...TRACKS].map(t=>`<option value="${t.id}">${esc(t.id==='admin'?'Admin Training slot (any part)':t.name)}</option>`).join('');
+$('#cLang').innerHTML=LANGS.map(l=>`<option>${l}</option>`).join('');
 $('#cDate').value=today();
-$('#cTrack').onchange=()=>{const t=T($('#cTrack').value);$('#cDur').value=t.dur;$('#cDur').disabled=t.id==='user';$('#cCap').value=t.id==='user'?20:10};
+$('#cTrack').onchange=()=>{const t=T($('#cTrack').value);$('#cDur').value=t.dur;$('#cDur').disabled=t.id==='user'||t.id==='admin';$('#cCap').value=t.id==='admin'||PARTS.includes(t.id)?10:20;$('#cLangW').classList.toggle('hide',!t.pool)};
+$('#cTrack').onchange();
 $('#adminBtn').onclick=()=>{adminOpen=!adminOpen;$('#admin').classList.toggle('hide',!adminOpen);$('#adminBtn').setAttribute('aria-pressed',String(adminOpen));if(adminOpen){rAdmin();$('#admin').scrollIntoView({behavior:'smooth'})}};
+const sName=s=>s.track==='admin'?(s.part?T(s.part).name:'Admin Training · any part (set by first booking)'):T(s.track).name+(s.lang?' · '+s.lang:'');
 const allBookings=()=>accounts.flatMap(a=>Object.values(a.items||{}).filter(b=>b&&b.bid).map(b=>({...b,uid:a.uid})));
 const byBid=()=>{const m=new Map();for(const b of allBookings())m.set(b.bid,b);return m};
 function rAdmin(){
@@ -425,12 +451,12 @@ function rAdmin(){
  if(document.activeElement!==$('#acUrl'))$('#acUrl').value=cfg.academyUrl||'';
  rAccounts();rADocs();
  const rg=$('#sRange').value,ft=$('#sTrack').value,bm=byBid(),lim=rg==='7'?addD(today(),7):rg==='30'?addD(today(),30):'9999';
- const ss=list().filter(s=>(!ft||s.track===ft)&&(rg==='past'?isPast(s):!isPast(s)&&s.date<=lim)).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
+ const ss=list().filter(s=>(!ft||s.track===ft||(s.track==='admin'&&s.part===ft))&&(rg==='past'?isPast(s):!isPast(s)&&s.date<=lim)).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
  let h='',cur='';
  for(const s of ss){
   if(s.date!==cur){cur=s.date;h+=`<div class="dhdr">${esc(fDate(s.date))}</div>`}
   const tk=taken(s.id),n=(+s.cap||0)-left(s),pct=s.cap?Math.round(n/s.cap*100):0,open=openSeatsOf.has(s.id);
-  h+=`<div class="srow" data-s="${esc(s.id)}"><div class="srow-h"><div><b>${esc(range(s))}</b> · ${esc(T(s.track).name)}${s.status==='closed'?'<span class="closed">Closed</span>':''}<div class="mut" style="font-size:14px">${s.trainer?'Trainer '+esc(s.trainer):'No trainer set'}</div></div>
+  h+=`<div class="srow" data-s="${esc(s.id)}"><div class="srow-h"><div><b>${esc(range(s))}</b> · ${esc(sName(s))}${s.status==='closed'?'<span class="closed">Closed</span>':''}<div class="mut" style="font-size:14px">${s.trainer?'Trainer '+esc(s.trainer):'No trainer set'}</div></div>
   <div><span style="font-size:14px"><b>${n}</b> of ${esc(s.cap)} booked</span><div class="meter"><i style="width:${pct}%"></i></div></div>
   <div class="acts"><label class="mut" style="font-size:13px;font-weight:600">Cap <input type="number" min="1" max="60" value="${esc(s.cap)}" data-cap aria-label="Capacity"></label><button class="btn sm" data-a="seats" aria-expanded="${open}">${open?'Hide seats':'Seats'}</button><button class="btn sm" data-a="toggle">${s.status==='closed'?'Reopen':'Close'}</button>${tk.size?'':'<button class="btn sm" data-a="del">Delete</button>'}</div></div>`;
   if(open){let d='';for(let k=1;k<=(+s.cap||0);k++){const st=tk.get(k),b=st&&bm.get(st.bid);
@@ -444,7 +470,7 @@ function rAccounts(){
  const q=$('#aSearch').value.trim().toLowerCase();
  const rows=accounts.filter(a=>{if(!q)return true;const p=a.profile||{};return [p.company,p.subdomain,p.mobile,p.contact,p.email,p.lang,...Object.keys(a.items||{})].join(' ').toLowerCase().includes(q)}).sort((a,b)=>String(a.profile?.company||'').localeCompare(String(b.profile?.company||'')));
  $('#accounts').innerHTML=rows.map(a=>{const p=a.profile||{},its=Object.values(a.items||{}).filter(b=>b&&b.bid).sort((x,y)=>(x.date+x.time).localeCompare(y.date+y.time)),open=openAcc.has(a.uid);
-  const badges=TRACKS.map(t=>{const st=trackState(t.id,its);return `<span class="badge ${{pend:'b-pend',sch:'b-sch',done:'b-done',miss:'b-miss'}[st.k]}" title="${esc(t.name)}: ${esc(st.label)}">${esc(t.short)}</span>`}).join('');
+  const badges=TRACKS.filter(t=>!t.pool).map(t=>{const st=trackState(t.id,its);return `<span class="badge ${{pend:'b-pend',sch:'b-sch',done:'b-done',miss:'b-miss'}[st.k]}" title="${esc(t.name)}: ${esc(st.label)}">${esc(t.short)}</span>`}).join('');
   const certs=Object.values(a.certs||{}).filter(c=>c&&c.cid&&c.status!=='revoked');
   const lk=a.tenant&&+a.tenant.lockUntil>Date.now()?`<span class="badge b-miss" title="7 days after their last booking. Use Reschedule to move a booking anyway.">Booking locked until ${esc(fWhen(a.tenant.lockUntil))}</span>`:'';
   return `<div class="acc" data-u="${esc(a.uid)}"><div class="acc-h"><div><b>${esc(p.company||'Unnamed client')}</b> ${lk}<div class="mut" style="font-size:14px">${p.subdomain&&p.company!==p.subdomain+'.leadrat.com'?esc(p.subdomain)+'.leadrat.com · ':''}${esc(p.contact||'')} · ${esc(p.email||'')}${p.mobile?' · '+esc(fPhone(p.mobile)):''}${p.lang?' · '+esc(p.lang):''}</div></div><div class="acts">${badges}${certs.length?`<span class="badge b-cd">${certs.length} cert${certs.length>1?'s':''}</span>`:''}<button class="btn sm" data-a="open" aria-expanded="${open}">${open?'Close':'Manage'}</button></div></div>
@@ -456,8 +482,8 @@ function rAccounts(){
 /* Trainer reschedule: any upcoming session of the same training with enough free seats; ignores the client booking rules. */
 function moveForm(b){
  const need=(b.seats||[]).length||1;
- const opts=list().filter(s=>s.track===b.track&&s.id!==b.sid&&!isPast(s)&&left(s)>=need).sort((x,y)=>(x.date+x.time).localeCompare(y.date+y.time)).slice(0,120)
-  .map(s=>`<option value="${esc(s.id)}">${esc(fDate(s.date))} · ${esc(range(s))} · ${left(s)} free${s.status==='closed'?' · closed to clients':''}</option>`).join('');
+ const opts=list().filter(s=>fitsT(s,b.track)&&s.id!==b.sid&&!isPast(s)&&left(s)>=need).sort((x,y)=>(x.date+x.time).localeCompare(y.date+y.time)).slice(0,120)
+  .map(s=>`<option value="${esc(s.id)}">${esc(fDate(s.date))} · ${esc(range(asT(s,b.track)))}${s.track==='admin'&&!s.part?' · empty Admin slot':''} · ${left(s)} free${s.status==='closed'?' · closed to clients':''}</option>`).join('');
  return `<form class="mv" data-mv="${esc(b.bid)}">${opts?`<label class="f">Move to<select name="sid" required>${opts}</select></label><button class="btn sm pri" type="submit">Move booking</button>`:'<span class="mut">No upcoming session of this training has enough free seats.</span>'}<button class="btn sm" type="button" data-a="movex">Close</button><span class="mut" style="font-size:13px;flex-basis:100%">Trainer override: the 7-day and same-day rules don't apply.</span></form>`;
 }
 function rADocs(){
@@ -490,7 +516,7 @@ $('#aDocs').addEventListener('click',async e=>{
  }catch(err){$('#dMsg').textContent='Could not do that: '+(err?.message||'error')}
 });
 $('#aSearch').oninput=rAccounts;$('#sRange').onchange=rAdmin;$('#sTrack').onchange=rAdmin;
-$('#sTrack').innerHTML+=TRACKS.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('');
+$('#sTrack').innerHTML+=[SLOT,...TRACKS].map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('');
 const armed=new WeakSet();
 function arm(btn,txt){if(armed.has(btn))return true;armed.add(btn);btn.textContent=txt;setTimeout(()=>armed.delete(btn),4000);return false}
 const acc=u=>accounts.find(a=>a.uid===u);
@@ -553,11 +579,11 @@ $('#aSessions').addEventListener('change',async e=>{
 });
 $('#cForm').addEventListener('submit',async e=>{
  e.preventDefault();if(!db)return;
- const tr=$('#cTrack').value,d0=$('#cDate').value,t=$('#cTime').value,dur=tr==='user'?45:+$('#cDur').value,cap=+$('#cCap').value,trainer=$('#cTrainer').value.trim(),rep=Math.max(1,Math.min(30,+$('#cRep').value||1)),wk=$('#cWk').checked;
+ const tr=$('#cTrack').value,d0=$('#cDate').value,t=$('#cTime').value,dur=tr==='user'||tr==='admin'?T(tr).dur:+$('#cDur').value,lang=isPool(tr)?$('#cLang').value:'',cap=+$('#cCap').value,trainer=$('#cTrainer').value.trim(),rep=Math.max(1,Math.min(30,+$('#cRep').value||1)),wk=$('#cWk').checked;
  if(!d0||!t||!cap){$('#cMsg').textContent='Fill date, time and capacity.';return}
  let made=0,skip=0,d=d0,i=0;$('#cMsg').textContent='Creating…';
  try{while(made+skip<rep&&i<rep*3){const dw=pd(d).getDay();if(!(wk&&(dw===0||dw===6))){const id=`${d}-${tr}-${t.replace(':','')}`;
-   if(sessions.has(id))skip++;else{await db.doc('sessions/'+id).set({track:tr,date:d,time:t,dur,cap,trainer,status:'open',created:Date.now()});made++}}
+   if(sessions.has(id))skip++;else{await db.doc('sessions/'+id).set({track:tr,date:d,time:t,dur,cap,trainer,lang,status:'open',created:Date.now()});made++}}
    d=addD(d,1);i++}
   $('#cMsg').textContent=`Created ${made} session${made===1?'':'s'}${skip?`, skipped ${skip} that already existed`:''}.`}
  catch(err){$('#cMsg').textContent=err?.code==='invalid_argument'?'Only editors can create sessions.':'Could not create: '+(err?.message||'error')}

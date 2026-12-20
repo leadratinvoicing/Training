@@ -16,8 +16,16 @@ import { promises as dns } from 'node:dns';
 const TZ = 'Asia/Kolkata';
 const SESSION_HOURS = 12;
 const LOGIN_DELAY_MS = 800; // slows down password guessing
-const MAXSEATS = { p1: 5, p2: 5, p3: 5, user: 10 };
-const TRACKS = ['p1', 'p2', 'p3', 'user'];
+/* Trainings a booking can be for. ra / ru are the open "pool" refresher trainings. */
+const TRACKS = ['p1', 'p2', 'p3', 'user', 'ra', 'ru'];
+const PARTS = ['p1', 'p2', 'p3'];
+const POOL = ['ra', 'ru'];
+/* A session is for one training, or 'admin': an Admin Training slot whose part is set by its first booking. */
+const SESSION_TRACKS = [...TRACKS, 'admin'];
+const MAXSEATS = { p1: 5, p2: 5, p3: 5, admin: 5, user: 10, ra: 5, ru: 10 };
+const DUR = { p1: 90, p2: 90, p3: 120, admin: 120, user: 45, ra: 60, ru: 60 };
+const PART_NAME = { p1: 'Admin Training Part 1', p2: 'Admin Training Part 2', p3: 'Admin Training Part 3' };
+const LANGS = ['English', 'Hindi', 'Marathi', 'Kannada'];
 
 /* ---------------- small utils ---------------- */
 
@@ -75,7 +83,7 @@ function seatsOf(b) { return String(b.seats || '').split(',').map(Number).filter
            moment the booking was made). Cancelled bookings don't count. Trainers can still
            reschedule bookings from the admin dashboard, which ignores these rules. */
 const TENANT_LOCK_MS = 7 * 24 * 3600 * 1000;
-const grpOf = (track) => (track === 'user' ? 'user' : 'admin');
+const grpOf = (track) => (track === 'user' || track === 'ru' ? 'user' : 'admin');
 const GRP_NAME = { admin: 'Admin Training', user: 'User Training' };
 const SUB_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 /** "Sunrise", "sunrise.leadrat.com" or "https://sunrise.leadrat.com/x" → "sunrise"; '' if not a valid subdomain. */
@@ -151,7 +159,8 @@ function fmtDay(ymd) {
 function tenantInfo(D, who, now = Date.now()) {
   const key = tenantKey(who);
   if (!key) return null;
-  const bs = D.bookings.filter((b) => b.status !== 'cancelled' && tenantKey(b) === key);
+  // Pool refresher bookings are open to everyone: they neither start nor count toward the 7-day pause or the same-day rule.
+  const bs = D.bookings.filter((b) => b.status !== 'cancelled' && !POOL.includes(b.track) && tenantKey(b) === key);
   const last = bs.reduce((m, b) => Math.max(m, +b.at || 0), 0);
   const dates = {};
   bs.forEach((b) => { const g = grpOf(b.track); (dates[b.date] = dates[b.date] || []); if (!dates[b.date].includes(g)) dates[b.date].push(g); });
@@ -169,24 +178,60 @@ const DOC_TYPES = { pdf: 'application/pdf', doc: 'application/msword', docx: 'ap
 function docOut(d) { return { id: d.id, kind: d.kind, title: d.title, track: d.track, url: d.kind === 'link' ? d.url : '', name: d.name || '', size: +d.size || 0, at: +d.at || 0 }; }
 function safeName(n) { return String(n || '').replace(/[^A-Za-z0-9._ -]+/g, '_').replace(/^[ ._]+/, '').slice(-100) || 'file'; }
 
-function sessOut(s) { return { id: s.id, track: s.track, date: s.date, time: s.time, dur: +s.dur || 60, cap: +s.cap || 0, trainer: s.trainer, status: s.status || 'open' }; }
+/** part: for an Admin Training slot, the part its bookings are for ('' while it has none). */
+function sessOut(s, part) { return { id: s.id, track: s.track, part: part || '', lang: s.lang || '', date: s.date, time: s.time, dur: +s.dur || 60, cap: +s.cap || 0, trainer: s.trainer, status: s.status || 'open' }; }
+function slotPart(D, sid) { const b = D.bookings.find((x) => x.sid === sid && x.status !== 'cancelled' && PARTS.includes(x.track)); return b ? b.track : ''; }
+/** Can a booking for track go in session s? */
+function fits(D, s, track) {
+  if (s.track === track) return '';
+  if (s.track === 'admin' && PARTS.includes(track)) {
+    const part = slotPart(D, s.id);
+    return !part || part === track ? '' : 'This slot is already teaching ' + PART_NAME[part] + '. Please pick another time.';
+  }
+  return 'Pick a session of the same training.';
+}
 function itemOut(b) { return { bid: b.bid, sid: b.sid, track: b.track, date: b.date, time: b.time, dur: +b.dur || 60, trainer: b.trainer, seats: seatsOf(b), company: b.company, subdomain: b.subdomain || '', mobile: b.mobile || '', contact: b.contact, email: b.email, lang: b.lang, trainees: b.trainees, focus: b.focus, status: b.status, at: +b.at || 0 }; }
 function certOut(c) { return { cid: c.cid, name: c.name, company: c.company, program: c.program, issued: c.issued, status: c.status || 'issued', at: +c.at || 0 }; }
 
-/** Starter schedule for the next 45 days (weekdays), added the first time there are no sessions. */
-function seedSessions(D) {
-  const start = today();
-  for (let i = 1; i <= 45; i++) {
-    const d = addD(start, i);
-    const w = new Date(d + 'T00:00:00Z').getUTCDay(); // 0 Sun … 6 Sat
-    if (w === 0 || w === 6) continue;
-    const add = (track, time, dur, cap, trainer) => D.sessions.push({ id: d + '-' + track + '-' + time.replace(':', ''), track, date: d, time, dur, cap, trainer, status: 'open', created: Date.now() });
-    add('p1', '11:00', 90, 10, 'Ananya R.');
-    add('user', '12:30', 45, 20, 'Sana K.');
-    if (w === 2 || w === 4) add('p2', '15:00', 90, 10, 'Rahul M.');
-    if (w === 3 || w === 5) add('p3', '15:00', 120, 10, 'Rahul M.');
-    if (w === 1 || w === 3 || w === 5) add('user', '17:00', 45, 20, 'Sana K.');
+/* ---------------- weekly timetable ----------------
+   Monday to Friday: 4 training slots, at 11:00 AM and 4:30 PM one Admin Training slot (the part is set by
+   its first booking) and one User Training slot.
+   Pool refresher trainings, open to every client without any booking rule, in a fixed language:
+     Wed 11:00 AM User Refresher (English)    Wed 4:30 PM Admin Refresher (Hindi)
+     Thu 11:00 AM User Refresher (Hindi)      Thu 4:30 PM Admin Refresher (English)
+   The timetable is kept SCHED_DAYS ahead; days already added are never re-added, so a session the
+   trainer deletes stays deleted. */
+const SCHED_VER = 2;
+const SCHED_DAYS = 45;
+const POOL_PLAN = { 3: [['ru', '11:00', 'English'], ['ra', '16:30', 'Hindi']], 4: [['ru', '11:00', 'Hindi'], ['ra', '16:30', 'English']] };
+/* Sessions of the first starter timetable, replaced by this one when nobody has booked them. */
+const OLD_SEED = ['p1@11:00', 'user@12:30', 'p2@15:00', 'p3@15:00', 'user@17:00'];
+const CAP = { admin: 10, user: 20, ra: 20, ru: 20 };
+
+function planDay(d) {
+  const w = new Date(d + 'T00:00:00Z').getUTCDay(); // 0 Sun … 6 Sat
+  if (w === 0 || w === 6) return [];
+  const out = [];
+  const add = (track, time, lang) => out.push({ id: d + '-' + track + '-' + time.replace(':', ''), track, date: d, time, dur: DUR[track], cap: CAP[track], trainer: '', lang: lang || '', status: 'open', seed: 1, created: Date.now() });
+  for (const time of ['11:00', '16:30']) { add('admin', time); add('user', time); }
+  (POOL_PLAN[w] || []).forEach(([track, time, lang]) => add(track, time, lang));
+  return out;
+}
+function needsSchedule(D) { return D.settings.schedVer !== SCHED_VER || !(D.settings.seededTo >= addD(today(), SCHED_DAYS)); }
+function ensureSchedule(D) {
+  const td = today();
+  if (D.settings.schedVer !== SCHED_VER) {
+    const used = new Set(D.bookings.filter((b) => b.status !== 'cancelled').map((b) => b.sid));
+    D.sessions = D.sessions.filter((s) => !(s.date >= td && !used.has(s.id) && OLD_SEED.includes(s.track + '@' + s.time)));
+    D.settings.schedVer = SCHED_VER;
+    D.settings.seededTo = '';
   }
+  const until = addD(td, SCHED_DAYS);
+  const have = new Set(D.sessions.map((s) => s.id));
+  for (let d = D.settings.seededTo >= td ? addD(D.settings.seededTo, 1) : td; d <= until; d = addD(d, 1)) {
+    planDay(d).forEach((s) => { if (!have.has(s.id)) D.sessions.push(s); });
+  }
+  D.settings.seededTo = until;
 }
 
 function account(D, token) {
@@ -222,10 +267,8 @@ export function createCore(store) {
   /** sub: the subdomain the client entered before booking, so the page can show its tenant's 7-day pause and dates. */
   async function api_state(token, session, sub) {
     let D = await store.read();
-    if (!D.sessions.length && !D.settings.seeded) {
-      await store.transact(async (T) => {
-        if (!T.sessions.length && !T.settings.seeded) { seedSessions(T); T.settings.seeded = true; }
-      });
+    if (needsSchedule(D)) {
+      await store.transact(async (T) => { if (needsSchedule(T)) ensureSchedule(T); });
       D = await store.read();
     }
     const admin = isAdmin(session);
@@ -239,7 +282,7 @@ export function createCore(store) {
     const cs = cleanSub(sub);
     const mine = validTok(token) ? account(D, token) : null;
     if (mine) withTenant(mine, cs ? { subdomain: cs } : mine.profile);
-    const out = { sessions: D.sessions.map(sessOut), seats, config: { academyUrl: D.settings.academyUrl || '' }, docs, mine, admin };
+    const out = { sessions: D.sessions.map((s) => sessOut(s, s.track === 'admin' ? slotPart(D, s.id) : '')), seats, config: { academyUrl: D.settings.academyUrl || '' }, docs, mine, admin };
     if (admin) {
       const toks = {};
       D.bookings.forEach((b) => { if (b.token) toks[b.token] = 1; });
@@ -286,7 +329,6 @@ export function createCore(store) {
     if (!form.mobile) return { ok: false, msg: 'Please enter a valid mobile number for the selected country.' };
     // Company and contact name are optional (the booking pop-up no longer asks for them); the company defaults to the subdomain.
     if (!form.company) form.company = form.subdomain + '.leadrat.com';
-    if (!form.lang) return { ok: false, msg: 'Please choose the language for your training.' };
     const emailErr = await checkEmail(form.email);
     if (emailErr) return { ok: false, msg: emailErr };
     const nums = (Array.isArray(p.seats) ? p.seats : []).map(Number).filter((n, i, a) => Number.isInteger(n) && n > 0 && a.indexOf(n) === i).sort((a, b) => a - b);
@@ -295,20 +337,32 @@ export function createCore(store) {
       const s = D.sessions.find((x) => x.id === String(p.sid));
       if (!s || s.status === 'closed') return { ok: false, msg: 'This session is no longer open for booking.' };
       if (past(s.date, s.time)) return { ok: false, msg: 'This session has already started.' };
-      const max = MAXSEATS[s.track] || 5;
+      // An Admin Training slot takes any part; the page says which one (p.track).
+      const track = s.track === 'admin' ? String(p.track || '') : s.track;
+      if (!TRACKS.includes(track)) return { ok: false, msg: 'Choose which Admin Training part to book.' };
+      const misfit = fits(D, s, track);
+      if (misfit) return { ok: false, code: 'part', msg: misfit };
+      const pool = POOL.includes(track);
+      // Pool refreshers are held in a fixed language.
+      if (pool && s.lang) form.lang = s.lang;
+      if (!form.lang) return { ok: false, msg: 'Please choose the language for your training.' };
+      const max = MAXSEATS[track] || 5;
       if (!nums.length || nums.length > max) return { ok: false, msg: 'Choose between 1 and ' + max + ' seats.' };
       const cap = +s.cap || 0, taken = {};
       D.bookings.forEach((b) => { if (b.sid === s.id && b.status !== 'cancelled') seatsOf(b).forEach((n) => { taken[n] = 1; }); });
       for (const n of nums) if (n > cap || taken[n]) return { ok: false, code: 'taken', n };
-      const e = elig(D, token, s.track);
-      if (!e.ok) return { ok: false, msg: e.msg };
-      if (s.date < e.min) return { ok: false, msg: 'This training can only be booked from ' + e.min + '.' };
-      const ti = tenantInfo(D, form);
-      if (ti && ti.lockUntil) return { ok: false, code: 'tenant_lock', msg: 'A training was already booked for ' + ti.company + ' on ' + fmtWhen(ti.last) + '. Your team can book again from ' + fmtWhen(ti.lockUntil) + ' (7 days after each booking). Contact your Leadrat trainer if you need a change.' };
-      const other = grpOf(s.track) === 'admin' ? 'user' : 'admin';
-      if (ti && (ti.dates[s.date] || []).includes(other)) return { ok: false, code: 'tenant_date', msg: ti.company + ' already has ' + GRP_NAME[other] + ' on ' + fmtDay(s.date) + '. Admin Training and User Training can\'t be on the same day, so please pick another date.' };
+      if (!pool) {
+        const e = elig(D, token, track);
+        if (!e.ok) return { ok: false, msg: e.msg };
+        if (s.date < e.min) return { ok: false, msg: 'This training can only be booked from ' + e.min + '.' };
+        const ti = tenantInfo(D, form);
+        if (ti && ti.lockUntil) return { ok: false, code: 'tenant_lock', msg: 'A training was already booked for ' + ti.company + ' on ' + fmtWhen(ti.last) + '. Your team can book again from ' + fmtWhen(ti.lockUntil) + ' (7 days after each booking). Contact your Leadrat trainer if you need a change.' };
+        const other = grpOf(track) === 'admin' ? 'user' : 'admin';
+        if (ti && (ti.dates[s.date] || []).includes(other)) return { ok: false, code: 'tenant_date', msg: ti.company + ' already has ' + GRP_NAME[other] + ' on ' + fmtDay(s.date) + '. Admin Training and User Training can\'t be on the same day, so please pick another date.' };
+      }
       let bid; do { bid = rid('LR-', 6); } while (D.bookings.some((b) => b.bid === bid));
-      const row = Object.assign({ bid, token, sid: s.id, track: s.track, date: s.date, time: s.time, dur: s.dur, trainer: s.trainer, seats: nums.join(',') }, form, { status: 'confirmed', at: String(Date.now()), marked: '' });
+      const dur = s.track === 'admin' ? DUR[track] : s.dur;
+      const row = Object.assign({ bid, token, sid: s.id, track, date: s.date, time: s.time, dur, trainer: s.trainer, seats: nums.join(',') }, form, { status: 'confirmed', at: String(Date.now()), marked: '' });
       D.bookings.push(row);
       return { ok: true, item: itemOut(row) };
     });
@@ -326,8 +380,9 @@ export function createCore(store) {
           const d = p.data || {}, id = String(p.id || '');
           if (!/^\d{4}-\d{2}-\d{2}-[a-z0-9]+-\d{4}$/.test(id)) return { error: 'Invalid session.' };
           if (find(D.sessions, 'id', id)) return { error: 'Session already exists.' };
-          const tr = TRACKS.includes(d.track) ? d.track : 'p1';
-          D.sessions.push({ id, track: tr, date: String(d.date), time: String(d.time), dur: tr === 'user' ? 45 : (+d.dur || 60), cap: Math.max(1, Math.min(60, +d.cap || 1)), trainer: String(d.trainer || '').slice(0, 60), status: 'open', created: Date.now() });
+          const tr = SESSION_TRACKS.includes(d.track) ? d.track : 'p1';
+          const lang = POOL.includes(tr) && LANGS.includes(d.lang) ? d.lang : '';
+          D.sessions.push({ id, track: tr, date: String(d.date), time: String(d.time), dur: tr === 'user' || tr === 'admin' ? DUR[tr] : (+d.dur || DUR[tr] || 60), cap: Math.max(1, Math.min(60, +d.cap || 1)), trainer: String(d.trainer || '').slice(0, 60), lang, status: 'open', created: Date.now() });
           break;
         }
         case 'updateSession': {
@@ -362,14 +417,15 @@ export function createCore(store) {
           const b = find(D.bookings, 'bid', p.bid); if (!b) return { error: 'Booking not found.' };
           if (b.status !== 'confirmed') return { error: 'Only scheduled bookings can be moved.' };
           const s = find(D.sessions, 'id', p.sid); if (!s) return { error: 'Session not found.' };
-          if (s.track !== b.track) return { error: 'Pick a session of the same training.' };
           if (s.id === b.sid) return { error: 'The booking is already in that session.' };
+          const misfit = fits(D, s, b.track);
+          if (misfit) return { error: misfit };
           const need = seatsOf(b).length || 1, used = {};
           D.bookings.forEach((x) => { if (x.sid === s.id && x.status !== 'cancelled') seatsOf(x).forEach((n) => { used[n] = 1; }); });
           const free = [];
           for (let n = 1; n <= (+s.cap || 0) && free.length < need; n++) if (!used[n]) free.push(n);
           if (free.length < need) return { error: 'That session has only ' + free.length + ' free seat' + (free.length === 1 ? '' : 's') + '; this booking needs ' + need + '.' };
-          Object.assign(b, { sid: s.id, date: s.date, time: s.time, dur: s.dur, trainer: s.trainer, seats: free.join(','), moved: String(Date.now()) });
+          Object.assign(b, { sid: s.id, date: s.date, time: s.time, dur: s.track === 'admin' ? DUR[b.track] : s.dur, trainer: s.trainer, seats: free.join(','), moved: String(Date.now()) });
           return { ok: true, item: itemOut(b) };
         }
         case 'docLink': {
