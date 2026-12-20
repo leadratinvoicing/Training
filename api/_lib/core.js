@@ -18,6 +18,10 @@ const SESSION_HOURS = 12;
 const LOGIN_DELAY_MS = 800; // slows down password guessing
 /* Trainings a booking can be for. ra / ru are the open "pool" refresher trainings. */
 const TRACKS = ['p1', 'p2', 'p3', 'user', 'ra', 'ru'];
+/* Dedicated (private) trainings: the client asks, a trainer reviews and confirms the date and time. */
+const DEDICATED = { da: { min: 5, grp: 'admin', dur: 120 }, du: { min: 10, grp: 'user', dur: 45 } };
+/* Bookings that hold a date: requests under review and declined ones don't. */
+const holdsDate = (b) => !['cancelled', 'requested', 'declined'].includes(b.status);
 const PARTS = ['p1', 'p2', 'p3'];
 const POOL = ['ra', 'ru'];
 /* A session is for one training, or 'admin': an Admin Training slot whose part is set by its first booking. */
@@ -84,7 +88,7 @@ function seatsOf(b) { return String(b.seats || '').split(',').map(Number).filter
            moment the booking was made). Cancelled bookings don't count. Trainers can still
            reschedule bookings from the admin dashboard, which ignores these rules. */
 const TENANT_LOCK_MS = 7 * 24 * 3600 * 1000;
-const grpOf = (track) => (track === 'user' || track === 'ru' ? 'user' : 'admin');
+const grpOf = (track) => (track === 'user' || track === 'ru' || track === 'du' ? 'user' : 'admin');
 const GRP_NAME = { admin: 'Admin Training', user: 'User Training' };
 const SUB_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 /** "Sunrise", "sunrise.leadrat.com" or "https://sunrise.leadrat.com/x" → "sunrise"; '' if not a valid subdomain. */
@@ -161,9 +165,9 @@ function fmtDay(ymd) {
 function tenantInfo(D, who, now = Date.now()) {
   const key = tenantKey(who);
   if (!key) return null;
-  const busy = [...new Set(D.bookings.filter((b) => b.status !== 'cancelled' && tenantKey(b) === key).map((b) => b.date))].sort();
+  const busy = [...new Set(D.bookings.filter((b) => holdsDate(b) && tenantKey(b) === key).map((b) => b.date))].sort();
   // Pool refresher bookings are open to everyone: they neither start nor count toward the 7-day pause or the same-day rule.
-  const bs = D.bookings.filter((b) => b.status !== 'cancelled' && !POOL.includes(b.track) && tenantKey(b) === key);
+  const bs = D.bookings.filter((b) => holdsDate(b) && !POOL.includes(b.track) && tenantKey(b) === key);
   const last = bs.reduce((m, b) => Math.max(m, +b.at || 0), 0);
   const dates = {};
   bs.forEach((b) => { const g = grpOf(b.track); (dates[b.date] = dates[b.date] || []); if (!dates[b.date].includes(g)) dates[b.date].push(g); });
@@ -199,7 +203,7 @@ function fits(D, s, track) {
   }
   return 'Pick a session of the same training.';
 }
-function itemOut(b) { return { bid: b.bid, sid: b.sid, track: b.track, date: b.date, time: b.time, dur: +b.dur || 60, trainer: b.trainer, seats: seatsOf(b), company: b.company, subdomain: b.subdomain || '', mobile: b.mobile || '', contact: b.contact, email: b.email, lang: b.lang, trainees: b.trainees, focus: b.focus, status: b.status, at: +b.at || 0 }; }
+function itemOut(b) { return { bid: b.bid, sid: b.sid, track: b.track, date: b.date, time: b.time, dur: +b.dur || 60, trainer: b.trainer, seats: seatsOf(b), company: b.company, subdomain: b.subdomain || '', mobile: b.mobile || '', contact: b.contact, email: b.email, lang: b.lang, trainees: b.trainees, focus: b.focus, status: b.status, people: +b.people || 0, pref: b.pref || '', reply: b.reply || '', at: +b.at || 0 }; }
 function certOut(c) { return { cid: c.cid, name: c.name, company: c.company, program: c.program, issued: c.issued, status: c.status || 'issued', at: +c.at || 0 }; }
 
 /* ---------------- weekly timetable ----------------
@@ -340,6 +344,23 @@ export function createCore(store) {
     if (!form.company) form.company = form.subdomain + '.leadrat.com';
     const emailErr = await checkEmail(form.email);
     if (emailErr) return { ok: false, msg: emailErr };
+
+    // Dedicated training: a request without a slot; a trainer reviews it and confirms the date and time.
+    const ded = DEDICATED[p.track];
+    if (ded) {
+      const people = Math.floor(+p.people || 0);
+      if (!form.lang) return { ok: false, msg: 'Please choose the language for your training.' };
+      if (people < ded.min) return { ok: false, msg: 'Dedicated ' + GRP_NAME[ded.grp] + ' needs at least ' + ded.min + (ded.grp === 'admin' ? ' admins.' : ' users.') };
+      if (people > 500) return { ok: false, msg: 'Please enter up to 500 attendees.' };
+      return store.transact(async (D) => {
+        if (D.bookings.some((b) => b.token === token && b.track === p.track && b.status === 'requested')) return { ok: false, msg: 'You already have a dedicated training request under review.' };
+        let bid; do { bid = rid('LR-', 6); } while (D.bookings.some((b) => b.bid === bid));
+        const row = Object.assign({ bid, token, sid: '', track: p.track, date: '', time: '', dur: ded.dur, trainer: '', seats: '', people: String(people), pref: str(p.pref, 300) }, form, { status: 'requested', at: String(Date.now()), marked: '' });
+        D.bookings.push(row);
+        return { ok: true, item: itemOut(row) };
+      });
+    }
+
     const nums = (Array.isArray(p.seats) ? p.seats : []).map(Number).filter((n, i, a) => Number.isInteger(n) && n > 0 && a.indexOf(n) === i).sort((a, b) => a - b);
 
     return store.transact(async (D) => {
@@ -362,7 +383,7 @@ export function createCore(store) {
       for (const n of nums) if (n > cap || taken[n]) return { ok: false, code: 'taken', n };
       // One training per day for a company (or browser), pool refreshers included.
       const tiDay = tenantInfo(D, form);
-      if ((tiDay && tiDay.busy.includes(s.date)) || D.bookings.some((b) => b.token === token && b.status !== 'cancelled' && b.date === s.date)) return { ok: false, code: 'tenant_date', msg: (tiDay ? tiDay.company : 'Your team') + ' already has a training on ' + fmtDay(s.date) + '. Only one training can be booked per day, so please pick another date.' };
+      if ((tiDay && tiDay.busy.includes(s.date)) || D.bookings.some((b) => b.token === token && holdsDate(b) && b.date === s.date)) return { ok: false, code: 'tenant_date', msg: (tiDay ? tiDay.company : 'Your team') + ' already has a training on ' + fmtDay(s.date) + '. Only one training can be booked per day, so please pick another date.' };
       if (!pool) {
         const e = elig(D, token, track);
         if (!e.ok) return { ok: false, msg: e.msg };
@@ -438,6 +459,22 @@ export function createCore(store) {
           for (let n = 1; n <= (+s.cap || 0) && free.length < need; n++) if (!used[n]) free.push(n);
           if (free.length < need) return { error: 'That session has only ' + free.length + ' free seat' + (free.length === 1 ? '' : 's') + '; this booking needs ' + need + '.' };
           Object.assign(b, { sid: s.id, date: s.date, time: s.time, dur: s.track === 'admin' ? DUR[b.track] : s.dur, trainer: s.trainer, seats: free.join(','), moved: String(Date.now()) });
+          return { ok: true, item: itemOut(b) };
+        }
+        case 'confirmRequest': {
+          // Trainer confirms a dedicated training request with its date and time.
+          const b = find(D.bookings, 'bid', p.bid); if (!b || !DEDICATED[b.track]) return { error: 'Request not found.' };
+          if (b.status !== 'requested') return { error: 'This request was already handled.' };
+          const date = String(p.date || ''), time = String(p.time || '');
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) return { error: 'Enter the date and start time.' };
+          if (past(date, time)) return { error: 'Pick a date and time in the future.' };
+          Object.assign(b, { date, time, dur: Math.max(15, Math.min(480, +p.dur || DEDICATED[b.track].dur)), trainer: String(p.trainer || '').slice(0, 60), status: 'confirmed', reply: String(p.note || '').slice(0, 300), handled: String(Date.now()) });
+          return { ok: true, item: itemOut(b) };
+        }
+        case 'declineRequest': {
+          const b = find(D.bookings, 'bid', p.bid); if (!b || !DEDICATED[b.track]) return { error: 'Request not found.' };
+          if (b.status !== 'requested') return { error: 'This request was already handled.' };
+          Object.assign(b, { status: 'declined', reply: String(p.note || '').slice(0, 300), handled: String(Date.now()) });
           return { ok: true, item: itemOut(b) };
         }
         case 'docLink': {

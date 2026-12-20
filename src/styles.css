@@ -433,3 +433,17 @@ pre.ics{background:var(--soft);border-radius:12px;padding:12px;font-size:12px;ma
 .ptabs [role=tab]:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
 .pst-h{font-size:19px;font-weight:700;margin:28px 0 12px}
 @media(max-width:560px){.ptabs [role=tab]{flex:1;font-size:16px;padding:10px 10px 12px}}
+/* Date picker: only available dates, wrapping (no sideways scrolling) */
+.dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:8px;margin:10px 0 14px}
+.dgrid .day{width:auto}
+#dMore{margin:-4px 0 12px}
+/* Dedicated training */
+.st.ded{border-color:var(--amber);border-style:dashed}
+.rqf{display:grid;gap:14px}
+.rqf .f small{font-weight:500;font-size:12px}
+.rqf textarea{font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);resize:vertical}
+#aReq{display:grid;gap:10px;margin-bottom:28px}
+.brow.rq{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.rqok{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;align-items:end}
+.rqok .acts{grid-column:1/-1;display:flex;gap:8px}
+@media(max-width:760px){.rqok{grid-template-columns:repeat(2,minmax(0,1fr))}}

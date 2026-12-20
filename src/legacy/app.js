@@ -12,11 +12,16 @@ const TRACKS=[
  {id:'user',grp:'user',name:'User Training',short:'User',sub:'Mobile & Web App basics · 45 min',dur:45,max:10},
  /* Pool refresher trainings: open to every client, no booking rules, fixed language per session. */
  {id:'ra',grp:'admin',pool:1,name:'Admin Refresher Training',short:'Refresher',sub:'Pool training · Wed 4:30 PM Hindi · Thu 4:30 PM English',dur:60,max:5},
- {id:'ru',grp:'user',pool:1,name:'User Refresher Training',short:'Refresher',sub:'Pool training · Wed 11 AM English · Thu 11 AM Hindi',dur:60,max:10}];
+ {id:'ru',grp:'user',pool:1,name:'User Refresher Training',short:'Refresher',sub:'Pool training · Wed 11 AM English · Thu 11 AM Hindi',dur:60,max:10},
+ /* Dedicated (private) trainings: no slot to pick; the client sends a request and a trainer confirms the date and time. */
+ {id:'da',grp:'admin',ded:1,min:5,who:'admins',name:'Dedicated Admin Training',short:'Dedicated',sub:'Private session for your team · minimum 5 admins · trainer confirms the date',dur:120,max:0},
+ {id:'du',grp:'user',ded:1,min:10,who:'users',name:'Dedicated User Training',short:'Dedicated',sub:'Private session for your team · minimum 10 users · trainer confirms the date',dur:45,max:0}];
 /* An 'admin' session is an Admin Training slot: its first booking sets which part it teaches (s.part). */
 const SLOT={id:'admin',grp:'admin',name:'Admin Training slot',short:'Admin',sub:'Any part · set by the first booking',dur:120,max:5};
 const PARTS=['p1','p2','p3'];
 const isPool=t=>!!(TRACKS.find(x=>x.id===t)||{}).pool;
+const isDed=t=>!!(TRACKS.find(x=>x.id===t)||{}).ded;
+const DEDIC='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17l-5.9 3 1.2-6.5L2.5 8.9 9.1 8z"/></svg>';
 /* Subtitle for one booked or selected session: a pool training shows only its own details, not the whole weekly plan. */
 const subOf=t=>isPool(t)?`Pool training · ${T(t).dur} min`:T(t).sub;
 const PROG={admin:'Admin Training',user:'User Training'};
@@ -48,7 +53,7 @@ const sessions=new Map(), seats=new Map();
 let accounts=[], me={profile:null,items:{},certs:{}}, cfg={}, gotSessions=false, toast='', adminOpen=false, openSeatsOf=new Set(), openAcc=new Set(), sheetOpen=false;
 const S={track:'p1',grp:null,date:null,sid:null,count:1,sel:[],form:null,last:null};
 let docs=[], moveOpen=null;
-const grpOf=t=>t==='user'||t==='ru'?'user':'admin';
+const grpOf=t=>t==='user'||t==='ru'||t==='du'?'user':'admin';
 /* Client account from /book/start (subdomain, email, mobile in E.164). */
 const client=()=>{try{const c=JSON.parse(localStorage.getItem('lr_client')||'null');return c&&c.subdomain&&c.mobile?c:null}catch{return null}};
 const fPhone=m=>{const s=String(m||'');const x=s.match(/^\+(91)(\d{5})(\d{5})$/);return x?`+${x[1]} ${x[2]} ${x[3]}`:s};
@@ -84,22 +89,25 @@ function trackState(tid,items=myItems()){
  const att=mine.filter(i=>i.status==='attended').sort((a,b)=>b.date.localeCompare(a.date));
  const conf=mine.filter(i=>i.status==='confirmed').sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
  const miss=mine.filter(i=>i.status==='noshow').sort((a,b)=>b.date.localeCompare(a.date));
+ if(isDed(tid)){const rq=mine.filter(i=>i.status==='requested').sort((a,b)=>b.at-a.at)[0];if(rq)return{k:'req',label:'Request under review',item:rq,note:`${rq.people} ${T(tid).who} · sent ${fWhen(rq.at)}`}}
  if(conf.length){const c=conf[0];return{k:'sch',label:'Training Scheduled',item:c,note:isPastDT(c.date,c.time)?'Awaiting attendance update':`${fDate(c.date)} · ${fTime(c.time)} IST`}}
  if(att.length)return{k:'done',label:'Training Completed',item:att[0],note:`Attended ${fDate(att[0].date)}`};
  if(isPool(tid))return{k:'pend',label:'Open to all',note:'No booking limits · join any session'};
+ if(isDed(tid)){const dc=mine.filter(i=>i.status==='declined').sort((a,b)=>b.at-a.at)[0];return{k:'pend',label:'On request',note:dc?'Your last request was declined'+(dc.reply?': '+dc.reply:'')+'. You can send a new one.':`For ${T(tid).min}+ ${T(tid).who} · no slot to pick`}}
  if(miss.length){const until=addD(miss[0].date,7);if(until>today())return{k:'miss',label:'Missed · rebook after 7 days',item:miss[0],note:`Next slot opens ${fDate(until)}`,until}}
  return{k:'pend',label:'Training Pending',note:'Not booked yet'};
 }
 function anchorDate(tid){const st=trackState(tid);return st.item&&(st.k==='sch'||st.k==='done')?st.item.date:null}
 function elig(tid){
  const st=trackState(tid);let min=today();
+ if(isDed(tid))return{ok:true,min,note:''};
  if(isPool(tid))return{ok:true,min,note:'Pool training: open to every client without any booking limits. Each session is held in the language shown.'};
  if(st.k==='done'&&tid!=='user')return{ok:false,title:`${T(tid).short} completed`,why:'Well done. Move on to the next part or your certification.'};
  /* Booked or paused: don't lock, show the slots from 7 days after the current booking instead. */
  const why=[];
  if(st.k==='sch'){const m=addD(st.item.date,7);if(m>min)min=m;why.push(`${T(tid).short} is booked for ${fDate(st.item.date)}. Showing the next slots, from ${fDate(m)}.`)}
  const nx=me.tenant&&me.tenant.nextDate;
- if(nx&&nx>min){min=nx;why.push(`${me.tenant.company} already has a training booked, so the next one can be from ${fDate(nx)} (7 days after the current booking).`)}
+ if(nx&&nx>min){min=nx;why.length=0;why.push(`${me.tenant.company} already has a training booked, so the next one can be from ${fDate(nx)} (7 days after the current booking).`)}
  if(st.until)min=st.until;
  if(tid==='p2'){const a=anchorDate('p1');if(!a)return{ok:false,title:'Book Part 1 first',why:'Part 2 – Reports & Data Analysis is held at least 7 days after Part 1, once your CRM has data.'};const m=addD(a,7);if(m>min)min=m}
  if(tid==='p3'){const a=anchorDate('p2');if(!a)return{ok:false,title:'Book Part 2 first',why:'Part 3 – Advanced Features follows Part 2.'};const m=addD(a,1);if(m>min)min=m}
@@ -115,13 +123,13 @@ function certState(prog){
 /* ---------- progress board & journey ---------- */
 function rBoard(){
  const card=t=>{const st=trackState(t.id),e=elig(t.id);
-  const cls={pend:t.pool?'b-sch':'b-pend',sch:'b-sch',done:'b-done',miss:'b-miss'}[st.k];
+  const cls={pend:t.pool?'b-sch':'b-pend',sch:'b-sch',done:'b-done',miss:'b-miss',req:'b-cp'}[st.k];
   const book=lb=>`<button class="btn sm" data-book="${t.id}">${lb}</button>`;
-  const act=st.k==='sch'?`<div class="acts"><button class="btn sm" data-tk="${esc(st.item.bid)}">View ticket</button>${book(t.pool?'Book another':'Book next slot')}</div>`:e.ok?`<button class="btn sm ${st.k==='pend'&&PARTS.includes(t.id)?'pri':''}" data-book="${t.id}">${st.k==='done'?'Book another batch':t.pool?'Join a session':'Book slot'}</button>`:st.k==='done'?'':`<span class="mut" style="font-size:13px">${esc(e.title)}</span>`;
-  const k=t.pool?'Pool training · '+t.dur+' min':PARTS.includes(t.id)?T(t.id).dur+' min':'45 min';
-  const h=t.pool?t.name:PARTS.includes(t.id)?t.short+' · '+t.sub:t.sub.split(' · ')[0];
+  const act=st.k==='req'?book('View request'):t.ded&&st.k==='pend'?book('Request dedicated training'):st.k==='sch'?`<div class="acts"><button class="btn sm" data-tk="${esc(st.item.bid)}">View ticket</button>${book(t.pool?'Book another':t.ded?'Request another':'Book next slot')}</div>`:e.ok?`<button class="btn sm ${st.k==='pend'&&PARTS.includes(t.id)?'pri':''}" data-book="${t.id}">${st.k==='done'?'Book another batch':t.pool?'Join a session':'Book slot'}</button>`:st.k==='done'?'':`<span class="mut" style="font-size:13px">${esc(e.title)}</span>`;
+  const k=t.ded?'Dedicated training · on request':t.pool?'Pool training · '+t.dur+' min':PARTS.includes(t.id)?T(t.id).dur+' min':'45 min';
+  const h=t.pool||t.ded?t.name:PARTS.includes(t.id)?t.short+' · '+t.sub:t.sub.split(' · ')[0];
   const sched=t.pool?`<span class="when pool-when">${esc(t.sub.split(' · ').slice(1).join(' · '))}</span>`:'';
-  return `<div class="card st${t.pool?' pool':''}"><span class="k">${esc(k)}</span><h3>${esc(h)}</h3><span class="badge ${cls}">${esc(st.label)}</span><span class="when">${esc(st.note)}</span>${sched}${act}</div>`};
+  return `<div class="card st${t.pool?' pool':''}${t.ded?' ded':''}"><span class="k">${esc(k)}</span><h3>${esc(h)}</h3><span class="badge ${cls}">${esc(st.label)}</span><span class="when">${esc(st.note)}</span>${sched}${act}</div>`};
  const certCard=p=>{const c=certState(p);
   return `<div class="card st cert"><span class="k">Academy certification</span><h3>${esc(PROG[p])} certificate</h3><span class="badge ${c.k==='cd'?'b-cd':c.k==='cp'?'b-cp':'b-pend'}">${esc(c.label)}</span><span class="when">${c.k==='cd'?'Issued '+esc(fDate(c.cert.issued)):c.k==='cp'?'Complete the Academy program':'Complete '+esc(PROG[p])+' first'}</span>${c.k==='cd'?'<a class="btn sm pri" href="#certificates">View certificate</a>':c.k==='cp'?'<a class="btn sm" href="#certify">Start certification</a>':''}</div>`};
  /* Two sections: Admin Training (parts 1–3, refresher, certificate) and User Training (training, refresher, certificate).
@@ -139,8 +147,8 @@ function rBoard(){
 /* ---------- booking: track & date ---------- */
 function rTracks(){
  const g=grp=>TRACKS.filter(t=>t.grp===grp).map(t=>{const st=trackState(t.id),e=elig(t.id);
-  const tag=st.k==='done'?'<span class="tag ok">Done</span>':st.k==='sch'?'<span class="tag ok">Booked</span>':!e.ok?'<span class="tag lk">Locked</span>':st.k==='miss'?'<span class="tag lk">Wait</span>':`<span class="tag">${t.dur} min</span>`;
-  return `<button class="trk" data-t="${t.id}" aria-pressed="${t.id===S.track}"><i class="ic">${t.pool?POOLIC:t.grp==='user'?USERIC:t.short.slice(-1)}</i><strong>${esc(t.pool?t.name:t.grp==='admin'?t.short:t.name)}</strong><small>${esc(t.sub)}</small>${tag}</button>`}).join('');
+  const tag=st.k==='req'?'<span class="tag lk">In review</span>':t.ded?'<span class="tag">On request</span>':st.k==='done'?'<span class="tag ok">Done</span>':st.k==='sch'?'<span class="tag ok">Booked</span>':!e.ok?'<span class="tag lk">Locked</span>':st.k==='miss'?'<span class="tag lk">Wait</span>':`<span class="tag">${t.dur} min</span>`;
+  return `<button class="trk" data-t="${t.id}" aria-pressed="${t.id===S.track}"><i class="ic">${t.ded?DEDIC:t.pool?POOLIC:t.grp==='user'?USERIC:t.short.slice(-1)}</i><strong>${esc(t.pool||t.ded?t.name:t.grp==='admin'?t.short:t.name)}</strong><small>${esc(t.sub)}</small>${tag}</button>`}).join('');
  const part=grp=>`<div class="grp">${PROG[grp]}</div><div class="tracks">${g(grp)}</div>`;
  $('#tracks').innerHTML=part(tabOf());
 }
@@ -164,17 +172,54 @@ function status(s){
 }
 function rDT(){
  if(!gotSessions)return;
+ $('#dtArea').closest('.card').querySelector('.sh h3').textContent=isDed(S.track)?'Request details':'Date & time';
+ if(isDed(S.track))return rDed();
+ $('#dtArea').dataset.form='';
  const e=elig(S.track);
  if(!e.ok){$('#dtArea').innerHTML=`<div class="lockmsg"><b>${esc(e.title)}</b><span>${esc(e.why)}</span></div>`;return}
- let h='';for(let i=0;i<DAYS;i++){const k=addD(today(),i),d=pd(k);const [c,n]=dayState(k,e.min);
-  h+=`<button class="day" data-d="${k}" aria-pressed="${k===S.date}" ${n?'':'disabled'} aria-label="${esc(fDate(k))}, ${n} sessions"><small>${i===0?'Today':d.toLocaleDateString('en-IN',{weekday:'short'})}</small><b>${d.getDate()}</b><small>${d.toLocaleDateString('en-IN',{month:'short'})}</small><i class="${c}"></i></button>`}
+ /* Only the dates that have open slots, in a grid that wraps: nothing to swipe sideways. */
+ const open=[];for(let i=0;i<DAYS;i++){const k=addD(today(),i);const [c,n]=dayState(k,e.min);if(n&&c!=='full')open.push([k,c,n])}
+ if(S.date&&!open.some(x=>x[0]===S.date))S.date=open.length?open[0][0]:null;
+ const shown=S.moreDates?open:open.slice(0,10);
+ let h='';for(const [k,c,n] of shown){const d=pd(k),i=Math.round((pd(k)-pd(today()))/864e5);
+  h+=`<button class="day" data-d="${k}" aria-pressed="${k===S.date}" aria-label="${esc(fDate(k))}, ${n} sessions"><small>${i===0?'Today':d.toLocaleDateString('en-IN',{weekday:'short'})}</small><b>${d.getDate()}</b><small>${d.toLocaleDateString('en-IN',{month:'short'})}</small><i class="${c}"></i></button>`}
  const ss=S.date?forTD(S.track,S.date):[];
  const times=!S.date?`<div class="empty">No open dates for ${esc(T(S.track).name)} in the next ${DAYS} days. Check back soon.</div>`:ss.map(s=>{const [c,t]=status(s);const pct=s.cap?Math.round((s.cap-left(s))/s.cap*100):0;
   return `<button class="pill" data-s="${esc(s.id)}" aria-pressed="${s.id===S.sid}" ${c==='full'?'disabled':''}><b>${esc(range(s))}</b>${s.lang?`<span class="chip lang">${esc(s.lang)}</span>`:''}<span class="chip ${c}">${esc(t)}</span><span class="mbar"><i style="width:${pct}%"></i></span></button>`}).join('');
- const sl=$('#dates')?.scrollLeft||0;
  const busyN=Array.from({length:DAYS},(_,i)=>addD(today(),i)).some(k=>busy(k));
- $('#dtArea').innerHTML=`${e.note?`<p class="minnote">${esc(e.note)}</p>`:''}${busyN?`<p class="minnote">Dates when your company already has a training are greyed out: only one training can be booked per day.</p>`:''}<div class="dh"><b>${esc(S.date?fDate(S.date):'Choose a date')}</b><div class="dnav"><button id="dPrev" aria-label="Earlier dates">‹</button><button id="dNext" aria-label="Later dates">›</button></div></div><div class="dstrip" id="dates" role="group" aria-label="Choose a date">${h}</div><div class="times" id="times">${times}</div>`;
- const ds=$('#dates');ds.scrollLeft=sl;if(!sl){const c=ds.querySelector('[aria-pressed=true]');if(c)ds.scrollLeft=c.offsetLeft-ds.offsetLeft-8}
+ $('#dtArea').innerHTML=`${e.note?`<p class="minnote">${esc(e.note)}</p>`:''}${busyN?`<p class="minnote">Only one training can be booked per day, so dates when your company already has one aren't shown.</p>`:''}<div class="dh"><b>${esc(S.date?fDate(S.date):'Choose a date')}</b><span class="mut" style="font-size:13px">${open.length} date${open.length===1?'':'s'} available</span></div><div class="dgrid" id="dates" role="group" aria-label="Available dates">${h}</div>${open.length>10?`<button type="button" class="linkbtn" id="dMore">${S.moreDates?'Show fewer dates':'Show all '+open.length+' dates'}</button>`:''}<div class="times" id="times">${times}</div>`;
+}
+
+/* ---------- dedicated training request ---------- */
+function rDed(){
+ const t=T(S.track),st=trackState(S.track),p=me.profile||{},area=$('#dtArea');
+ // Live updates redraw the page every few seconds: keep the request form (and what was typed) while it is open.
+ if(st.k!=='req'&&area.dataset.form===S.track&&$('#rqPeople'))return;
+ area.dataset.form=st.k==='req'?'':S.track;
+ if(st.k==='req'){const r=st.item;
+  $('#dtArea').innerHTML=`<div class="lockmsg"><b>Request under review</b><span>Your trainer will review it and confirm the date and time. You'll see it here as soon as it's confirmed.</span></div>
+  <dl class="rv" style="margin-top:12px"><div><dt>Training</dt><dd>${esc(t.name)}</dd></div><div><dt>Attendees</dt><dd>${esc(r.people)} ${esc(t.who)}</dd></div><div><dt>Language</dt><dd>${esc(r.lang)}</dd></div>${r.pref?`<div><dt>Preferred</dt><dd>${esc(r.pref)}</dd></div>`:''}<div><dt>Sent</dt><dd>${esc(fWhen(r.at))}</dd></div><div><dt>Request ID</dt><dd>${esc(r.bid)}</dd></div></dl>`;return}
+ $('#dtArea').innerHTML=`<p class="minnote">A private session only for your team. There's no slot to pick: send the request and your Leadrat trainer will review it and confirm the date and time.</p>
+ <div class="rqf">
+  <label class="f">Number of ${esc(t.who)} attending *<input type="number" id="rqPeople" min="${t.min}" max="500" step="1" value="${t.min}" required><small class="mut">Minimum ${t.min} ${esc(t.who)}</small></label>
+  <label class="f">Training language *<span style="display:contents">${langSel('rqLang',S.lang||p.lang||'')}</span></label>
+  <label class="f">Preferred dates or times (optional)<textarea id="rqPref" rows="2" maxlength="300" placeholder="For example: any weekday morning in the week of 11 Jan"></textarea></label>
+  <p class="err" id="rqErr" role="alert"></p>
+  <button type="button" class="btn pri" id="rqSend">Send request for review</button>
+ </div>`;
+}
+async function sendRequest(){
+ const t=T(S.track),btn=$('#rqSend'),err=$('#rqErr');
+ const cl=client();if(!cl){location.href='/book/start';return}
+ const people=Math.floor(+$('#rqPeople').value||0),lang=langVal('#rqLang'),pref=$('#rqPref').value.trim();
+ if(people<t.min){err.textContent=`${t.name} needs at least ${t.min} ${t.who}.`;$('#rqPeople').focus();return}
+ if(!lang){err.textContent='Choose the language for your training.';$('#rqLang').focus();return}
+ if(!db){err.textContent='Requests need a connected view of this page.';return}
+ const p=me.profile||{};btn.disabled=true;btn.textContent='Sending…';err.textContent='';
+ try{const r=await db.book({track:S.track,people,pref,form:{company:p.company||'',contact:p.contact||'',subdomain:cl.subdomain,mobile:cl.mobile,email:cl.email,lang,trainees:'',focus:''}});
+  if(!r||!r.ok)throw new Error(r&&r.msg||'Could not send the request. Please try again.');
+  me.items={...me.items,[r.item.bid]:r.item};S.lang=lang;rAll()}
+ catch(x){err.textContent=x.message;btn.disabled=false;btn.textContent='Send request for review'}
 }
 
 /* ---------- booking: seats ---------- */
@@ -280,7 +325,8 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!cov.classList.cont
 document.addEventListener('click',e=>{const b=e.target.closest('[data-book]');if(b)goBook(b.dataset.book);const t=e.target.closest('[data-tk]');if(t){const it=me.items[t.dataset.tk];if(it){S.last=it;receipt(it,false)}}});
 $('#tracks').addEventListener('click',e=>{const b=e.target.closest('.trk');if(!b)return;S.track=b.dataset.t;S.grp=grpOf(S.track);S.sid=null;S.sel=[];toast='';pickDefaultDate();rAll();requestAnimationFrame(toDates)});
 $('#dtArea').addEventListener('click',e=>{
- if(e.target.closest('#dPrev')||e.target.closest('#dNext')){const el=$('#dates');el.scrollBy({left:(e.target.closest('#dPrev')?-1:1)*el.clientWidth*.8,behavior:'smooth'});return}
+ if(e.target.closest('#dMore')){S.moreDates=!S.moreDates;rDT();return}
+ if(e.target.closest('#rqSend')){sendRequest();return}
  const d=e.target.closest('.day');if(d&&!d.disabled){S.date=d.dataset.d;S.sid=null;S.sel=[];toast='';rDT();rGrid();return}
  const p=e.target.closest('.pill');if(p&&!p.disabled){S.sid=p.dataset.s;S.sel=[];toast='';rDT();rGrid();if(innerWidth<980)$('#gridcard').scrollIntoView({behavior:'smooth'})}
 });
@@ -469,7 +515,7 @@ function rAdmin(){
  const certN=accounts.reduce((a,x)=>a+Object.values(x.certs||{}).filter(c=>c&&c.status!=='revoked').length,0);
  $('#stats').innerHTML=[[accounts.length,'Client accounts'],[`${bookedUp} / ${seatsUp}`,'Upcoming seats booked'],[bk.filter(b=>b.status==='attended').length,'Sessions attended'],[bk.filter(b=>b.status==='noshow').length,'No-shows'],[certN,'Certificates issued']].map(([a,b])=>`<div><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join('');
  if(document.activeElement!==$('#acUrl'))$('#acUrl').value=cfg.academyUrl||'';
- rAccounts();rADocs();
+ rAccounts();rADocs();rAReq();
  const rg=$('#sRange').value,ft=$('#sTrack').value,bm=byBid(),lim=rg==='7'?addD(today(),7):rg==='30'?addD(today(),30):'9999';
  const ss=list().filter(s=>(!ft||s.track===ft||(s.track==='admin'&&s.part===ft))&&(rg==='past'?isPast(s):!isPast(s)&&s.date<=lim)).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
  let h='',cur='';
@@ -490,11 +536,11 @@ function rAccounts(){
  const q=$('#aSearch').value.trim().toLowerCase();
  const rows=accounts.filter(a=>{if(!q)return true;const p=a.profile||{};return [p.company,p.subdomain,p.mobile,p.contact,p.email,p.lang,...Object.keys(a.items||{})].join(' ').toLowerCase().includes(q)}).sort((a,b)=>String(a.profile?.company||'').localeCompare(String(b.profile?.company||'')));
  $('#accounts').innerHTML=rows.map(a=>{const p=a.profile||{},its=Object.values(a.items||{}).filter(b=>b&&b.bid).sort((x,y)=>(x.date+x.time).localeCompare(y.date+y.time)),open=openAcc.has(a.uid);
-  const badges=TRACKS.filter(t=>!t.pool).map(t=>{const st=trackState(t.id,its);return `<span class="badge ${{pend:'b-pend',sch:'b-sch',done:'b-done',miss:'b-miss'}[st.k]}" title="${esc(t.name)}: ${esc(st.label)}">${esc(t.short)}</span>`}).join('');
+  const badges=TRACKS.filter(t=>!t.pool&&(!t.ded||its.some(b=>b.track===t.id))).map(t=>{const st=trackState(t.id,its);return `<span class="badge ${{pend:'b-pend',sch:'b-sch',done:'b-done',miss:'b-miss',req:'b-cp'}[st.k]}" title="${esc(t.name)}: ${esc(st.label)}">${esc(t.short)}</span>`}).join('');
   const certs=Object.values(a.certs||{}).filter(c=>c&&c.cid&&c.status!=='revoked');
   const lk=a.tenant&&+a.tenant.lockUntil>Date.now()?`<span class="badge b-miss" title="7 days after their last booking. Use Reschedule to move a booking anyway.">Booking locked until ${esc(fWhen(a.tenant.lockUntil))}</span>`:'';
   return `<div class="acc" data-u="${esc(a.uid)}"><div class="acc-h"><div><b>${esc(p.company||'Unnamed client')}</b> ${lk}<div class="mut" style="font-size:14px">${p.subdomain&&p.company!==p.subdomain+'.leadrat.com'?esc(p.subdomain)+'.leadrat.com · ':''}${esc(p.contact||'')} · ${esc(p.email||'')}${p.mobile?' · '+esc(fPhone(p.mobile)):''}${p.lang?' · '+esc(p.lang):''}</div></div><div class="acts">${badges}${certs.length?`<span class="badge b-cd">${certs.length} cert${certs.length>1?'s':''}</span>`:''}<button class="btn sm" data-a="open" aria-expanded="${open}">${open?'Close':'Manage'}</button></div></div>
-  ${open?`<div class="acc-b">${its.map(b=>`<div class="brow" data-b="${esc(b.bid)}"><div><b>${esc(T(b.track).name)}</b> · ${esc(b.bid)}<div class="mut">${esc(fDate(b.date))} · ${esc(fTime(b.time))} · Seats ${esc((b.seats||[]).map(lbl).join(', ')||'—')}${b.lang?' · Language: '+esc(b.lang):''}${b.trainees?' · '+esc(b.trainees):''}</div></div><div><span class="badge ${{confirmed:'b-sch',attended:'b-done',noshow:'b-miss',cancelled:'b-pend'}[b.status]||'b-pend'}">${esc({confirmed:'Scheduled',attended:'Attended',noshow:'No-show',cancelled:'Cancelled'}[b.status]||b.status)}</span></div><div class="acts">${b.status!=='attended'?'<button class="btn sm" data-a="att">Mark attended</button>':''}${b.status!=='noshow'?'<button class="btn sm" data-a="ns">Mark no-show</button>':''}${b.status==='confirmed'?`<button class="btn sm" data-a="move" aria-expanded="${moveOpen===b.bid}">Reschedule</button><button class="btn sm" data-a="cancel">Cancel</button>`:''}</div>${moveOpen===b.bid?moveForm(b):''}</div>`).join('')||'<span class="mut">No bookings.</span>'}
+  ${open?`<div class="acc-b">${its.map(b=>`<div class="brow" data-b="${esc(b.bid)}"><div><b>${esc(T(b.track).name)}</b> · ${esc(b.bid)}<div class="mut">${b.date?esc(fDate(b.date))+' · '+esc(fTime(b.time)):'Dedicated request · '+esc(b.people)+' attendees · '+esc(b.status)} · Seats ${esc((b.seats||[]).map(lbl).join(', ')||'—')}${b.lang?' · Language: '+esc(b.lang):''}${b.trainees?' · '+esc(b.trainees):''}</div></div><div><span class="badge ${{confirmed:'b-sch',attended:'b-done',noshow:'b-miss',cancelled:'b-pend'}[b.status]||'b-pend'}">${esc({confirmed:'Scheduled',attended:'Attended',noshow:'No-show',cancelled:'Cancelled'}[b.status]||b.status)}</span></div><div class="acts">${b.status!=='attended'?'<button class="btn sm" data-a="att">Mark attended</button>':''}${b.status!=='noshow'?'<button class="btn sm" data-a="ns">Mark no-show</button>':''}${b.status==='confirmed'?`<button class="btn sm" data-a="move" aria-expanded="${moveOpen===b.bid}">Reschedule</button><button class="btn sm" data-a="cancel">Cancel</button>`:''}</div>${moveOpen===b.bid?moveForm(b):''}</div>`).join('')||'<span class="mut">No bookings.</span>'}
    ${certs.map(c=>`<div class="brow" data-c="${esc(c.cid)}"><div><b>${esc(PROG[c.program]||c.program)} certificate</b> · ${esc(c.cid)}<div class="mut">${esc(c.name)} · issued ${esc(fDate(c.issued))}</div></div><div><span class="badge b-cd">Issued</span></div><div class="acts"><button class="btn sm" data-a="revoke">Revoke</button></div></div>`).join('')}
    <form class="issue" data-issue><label class="f">Certificate for<select name="prog"><option value="admin">Admin Training</option><option value="user">User Training</option></select></label><label class="f">Name on certificate<input name="name" required maxlength="80" value="${esc(p.contact||'')}"></label><label class="f">Issue date<input name="date" type="date" required value="${today()}"></label><button class="btn pri" type="submit">Mark certified &amp; issue</button></form>
   </div>`:''}</div>`}).join('')||'<div class="empty">No client accounts yet. They appear when a client makes their first booking.</div>';
@@ -506,6 +552,23 @@ function moveForm(b){
   .map(s=>`<option value="${esc(s.id)}">${esc(fDate(s.date))} · ${esc(range(asT(s,b.track)))}${s.track==='admin'&&!s.part?' · empty Admin slot':''} · ${left(s)} free${s.status==='closed'?' · closed to clients':''}</option>`).join('');
  return `<form class="mv" data-mv="${esc(b.bid)}">${opts?`<label class="f">Move to<select name="sid" required>${opts}</select></label><button class="btn sm pri" type="submit">Move booking</button>`:'<span class="mut">No upcoming session of this training has enough free seats.</span>'}<button class="btn sm" type="button" data-a="movex">Close</button><span class="mut" style="font-size:13px;flex-basis:100%">Trainer override: the 7-day and same-day rules don't apply.</span></form>`;
 }
+/* Dedicated training requests: the trainer confirms a date and time, or declines. */
+function rAReq(){
+ const rq=allBookings().filter(b=>T(b.track).ded&&b.status==='requested').sort((a,b)=>a.at-b.at);
+ // Keep a half-filled confirm form when the live refresh redraws the dashboard.
+ const box=$('#aReq'),key=rq.map(b=>b.bid).join();
+ if(box.dataset.k===key&&[...box.querySelectorAll('input')].some(i=>i.name!=='dur'&&i.value))return;
+ box.dataset.k=key;
+ $('#aReq').innerHTML=rq.map(b=>`<div class="brow rq" data-rq="${esc(b.bid)}"><div><b>${esc(T(b.track).name)}</b> · ${esc(b.bid)}<div class="mut">${esc(b.company)}${b.subdomain&&b.company!==b.subdomain+'.leadrat.com'?' · '+esc(b.subdomain)+'.leadrat.com':''} · ${esc(b.people)} attendees · ${esc(b.lang)}</div><div class="mut">${esc(b.email)} · ${esc(fPhone(b.mobile))} · sent ${esc(fWhen(b.at))}</div>${b.pref?`<div class="mut">Preferred: ${esc(b.pref)}</div>`:''}</div>
+  <form class="rqok" data-rqok="${esc(b.bid)}"><label class="f">Date<input type="date" name="date" min="${today()}" required></label><label class="f">Start (IST)<input type="time" name="time" required></label><label class="f">Minutes<input type="number" name="dur" min="15" max="480" step="15" value="${esc(T(b.track).dur)}"></label><label class="f">Trainer<input name="trainer" maxlength="60" placeholder="Trainer name"></label><label class="f" style="grid-column:1/-1">Note to client (optional)<input name="note" maxlength="300"></label><div class="acts"><button class="btn sm pri" type="submit">Confirm</button><button class="btn sm" type="button" data-rqno>Decline</button></div></form></div>`).join('')||'<div class="empty">No dedicated training requests waiting.</div>';
+}
+$('#aReq').addEventListener('submit',async e=>{const fm=e.target.closest('[data-rqok]');if(!fm||!db)return;e.preventDefault();
+ const d=Object.fromEntries(new FormData(fm)),m=$('#rqMsg');m.textContent='Confirming…';
+ try{const r=await db.admin('confirmRequest',{bid:fm.dataset.rqok,...d});m.textContent=r&&r.error?r.error:'Confirmed: the client now sees the date and time on their dashboard.'}catch(x){m.textContent='Could not confirm: '+(x?.message||'error')}});
+$('#aReq').addEventListener('click',async e=>{const b=e.target.closest('[data-rqno]');if(!b||!db)return;
+ if(!arm(b,'Click again to decline'))return;
+ const fm=b.closest('[data-rqok]'),m=$('#rqMsg');
+ try{const r=await db.admin('declineRequest',{bid:fm.dataset.rqok,note:fm.note.value});m.textContent=r&&r.error?r.error:'Request declined.'}catch(x){m.textContent='Could not decline: '+(x?.message||'error')}});
 function rADocs(){
  $('#aDocs').innerHTML=docs.map(d=>`<div class="brow" data-d="${esc(d.id)}"><div><b>${esc(d.title)}</b><div class="mut">${esc(docMeta(d))} · added ${esc(fWhen(d.at))}</div></div><div><span class="badge b-sch">${d.kind==='link'?'Link':'File'}</span></div><div class="acts">${d.kind==='link'?`<a class="btn sm" href="${esc(d.url)}" target="_blank" rel="noopener">Open</a>`:`<button class="btn sm" data-a="dopen">Open</button>`}<button class="btn sm" data-a="ddel">Delete</button></div></div>`).join('')||'<div class="empty">No documents yet. Add the first one above.</div>';
 }
