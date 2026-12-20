@@ -20,7 +20,7 @@
   </div>
 </section>
 <nav class="snav" aria-label="Sections"><div class="wrap">
-  <a href="#status">My progress</a><a href="#book">1 · Schedule &amp; book</a><a href="#curriculum">2 · Curriculum</a><a href="#certify">3 · Certification</a><a href="#certificates">4 · Certificates</a>
+  <a href="#status">My progress</a><a href="#book">1 · Schedule &amp; book</a><a href="#curriculum">2 · Curriculum</a><a href="#docs">3 · Documents</a><a href="#certify">4 · Certification</a><a href="#certificates">5 · Certificates</a>
 </div></nav>
 <div id="notice" class="hide"><div class="wrap" id="noticeTxt"></div></div>
 
@@ -52,7 +52,7 @@
 <section class="wrap sec" id="curriculum" aria-labelledby="cuH">
   <div class="sec-h"><div><h2 id="cuH"><span>2 ·</span> Training modules &amp; curriculum</h2><p>Know exactly what each session covers before you book.</p></div></div>
   <div class="cur2">
-    <div class="card">
+    <div class="card" data-grp="admin">
       <div class="ch"><h3>Admin Training</h3><span class="badge b-sch">3 parts · for CRM admins</span></div>
       <ol class="parts">
         <li class="part"><i>1</i><div><h4>Part 1 – Basic Setup &amp; Configuration</h4><div class="meta">90 minutes · start here</div><p>Get your CRM ready for the team.</p><div class="tags"><span>Initial CRM setup</span><span>Company configuration</span><span>User creation</span><span>Role allocation</span><span>Basic settings</span><span>Essential system configuration</span></div><button class="btn sm" style="margin-top:12px" data-book="p1">Book Part 1</button></div></li>
@@ -60,7 +60,7 @@
         <li class="part"><i>3</i><div><h4>Part 3 – Advanced Features &amp; Process Understanding</h4><div class="meta">120 minutes · after Part 2</div><p>A detailed walkthrough so the whole system gets adopted.</p><div class="tags"><span>Advanced CRM features</span><span>Workflow management</span><span>Automation</span><span>Process mapping</span></div><button class="btn sm" style="margin-top:12px" data-book="p3">Book Part 3</button></div></li>
       </ol>
     </div>
-    <div class="card ut">
+    <div class="card ut" data-grp="user">
       <div class="ch"><h3>User Training</h3><span class="badge b-done">For every user</span></div>
       <div class="big"><b>45</b><span class="mut">minutes, strictly</span></div>
       <div class="duo"><div><b>Mobile App</b><span class="mut">Basic functionality on the go</span></div><div><b>Web App</b><span class="mut">Basic functionality at the desk</span></div></div>
@@ -69,15 +69,22 @@
       <button class="btn pri" data-book="user">Book User Training</button>
     </div>
   </div>
+  <p class="grpsw" id="curSw"></p>
+</section>
+
+<section class="wrap sec" id="docs" aria-labelledby="dcH">
+  <div class="sec-h"><div><h2 id="dcH"><span>3 ·</span> Training documents &amp; links</h2><p>Guides, checklists, recordings and links from your Leadrat trainers.</p></div></div>
+  <div class="docs" id="docList"></div>
+  <p class="grpsw" id="docSw"></p>
 </section>
 
 <section class="wrap sec" id="certify" aria-labelledby="ceH">
-  <div class="sec-h"><div><h2 id="ceH"><span>3 ·</span> Training completion &amp; Academy certification</h2><p>Unlocks as soon as your live training is marked complete.</p></div></div>
+  <div class="sec-h"><div><h2 id="ceH"><span>4 ·</span> Training completion &amp; Academy certification</h2><p>Unlocks as soon as your live training is marked complete.</p></div></div>
   <div class="card cert3" id="certBox"></div>
 </section>
 
 <section class="wrap sec" id="certificates" aria-labelledby="ctH">
-  <div class="sec-h"><div><h2 id="ctH"><span>4 ·</span> Certification status &amp; certificates</h2><p>Your certificates appear here automatically once your certification is recorded.</p></div></div>
+  <div class="sec-h"><div><h2 id="ctH"><span>5 ·</span> Certification status &amp; certificates</h2><p>Your certificates appear here automatically once your certification is recorded.</p></div></div>
   <div class="certs" id="certs"></div>
 </section>
 
@@ -93,6 +100,19 @@
       <button class="btn pri" type="submit">Save link</button>
     </form>
     <p class="amsg" id="sMsg" role="status"></p>
+
+    <h3>Training documents &amp; links</h3>
+    <p class="mut" style="margin:-4px 0 12px;font-size:14px">Shown on client dashboards under “Training documents &amp; links”. Files up to 20 MB: PDF, Word, PowerPoint, Excel, CSV, text, images, MP4 or ZIP.</p>
+    <form id="docForm" class="ag">
+      <label class="f">Title<input id="dTitle" maxlength="120" placeholder="e.g. Admin setup checklist"></label>
+      <label class="f">Show for<select id="dTrack"><option value="both">Admin &amp; User Training</option><option value="admin">Admin Training only</option><option value="user">User Training only</option></select></label>
+      <label class="f">Type<select id="dKind"><option value="file">Upload a file</option><option value="link">Add a link</option></select></label>
+      <label class="f" id="dFileW">File<input type="file" id="dFile" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.csv,.txt,.png,.jpg,.jpeg,.mp4,.zip"></label>
+      <label class="f hide" id="dUrlW">Link<input type="url" id="dUrl" placeholder="https://…"></label>
+      <button class="btn pri" type="submit" id="dSave">Add document</button>
+    </form>
+    <p class="amsg" id="dMsg" role="status"></p>
+    <div id="aDocs"></div>
 
     <h3>Client accounts — attendance &amp; certificates</h3>
     <div class="tools"><input id="aSearch" type="search" placeholder="Search company, contact, email, booking ID…" aria-label="Search accounts"><button class="btn" id="csvBtn" type="button">Copy bookings as CSV</button></div>

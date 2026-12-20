@@ -1,6 +1,6 @@
 import { getCore } from './_lib/store.js';
 
-const FNS = ['api_state', 'api_login', 'api_session', 'api_book', 'api_admin'];
+const FNS = ['api_state', 'api_login', 'api_session', 'api_book', 'api_admin', 'api_doc', 'api_email'];
 
 /** Client IP as Vercel reports it (first x-forwarded-for entry). */
 function clientIp(req) {
@@ -8,7 +8,7 @@ function clientIp(req) {
   return xf || String(req.headers?.['x-real-ip'] || '') || req.socket?.remoteAddress || 'unknown';
 }
 
-// POST {"fn": "api_state" | "api_login" | "api_session" | "api_book" | "api_admin", "args": [...]}
+// POST {"fn": "api_state" | "api_login" | "api_session" | "api_book" | "api_admin" | "api_doc" | "api_email", "args": [...]}
 // → {"ok": true, "result": ...} or {"ok": false, "error": "..."}
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');

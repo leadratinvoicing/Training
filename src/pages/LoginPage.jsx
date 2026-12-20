@@ -63,7 +63,7 @@ export default function LoginPage() {
         </div>
         <h1>Book Your Training Slot</h1>
 
-        <a className="btn pri auth-client" href="/book">Continue for Booking</a>
+        <a className="btn pri auth-client" href="/book/start">Continue for Booking</a>
 
         {/* Trainer sign-in: kept small, below the booking button. */}
         <div className="auth-or" aria-hidden="true"><span>Trainer admin</span></div>

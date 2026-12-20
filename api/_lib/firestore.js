@@ -1,16 +1,17 @@
 /**
  * Firestore store for core.js.
  * Collections: sessions (doc id = session id), bookings (doc id = booking id),
- * certificates (doc id = certificate id), settings/config (academyUrl, seeded).
+ * certificates (doc id = certificate id), documents (training documents and links, doc id = document id),
+ * settings/config (academyUrl, seeded).
  * loginAttempts/{hashed IP}: failed trainer sign-ins (for the lockout).
  * Every transact() also reads and writes settings/meta, so writes are serialized:
  * two bookings for the same seat can't both commit.
  */
-const COLS = { sessions: 'id', bookings: 'bid', certificates: 'cid' };
+const COLS = { sessions: 'id', bookings: 'bid', certificates: 'cid', documents: 'id' };
 
 const clean = (o) => JSON.parse(JSON.stringify(o)); // drops undefined fields, which Firestore rejects
 
-export function createFirestoreStore(db) {
+export function createFirestoreStore(db, files = null) {
   const config = db.collection('settings').doc('config');
   const meta = db.collection('settings').doc('meta');
 
@@ -28,6 +29,8 @@ export function createFirestoreStore(db) {
   const attemptDoc = (key) => db.collection('loginAttempts').doc(key);
 
   return {
+    files,
+
     attempts: {
       get: async (key) => { const s = await attemptDoc(key).get(); return s.exists ? s.data() : null; },
       set: (key, rec) => attemptDoc(key).set(clean(rec)),

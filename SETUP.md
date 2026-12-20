@@ -9,6 +9,20 @@ The site is a React (Vite) app with one Vercel serverless function (`api/rpc.js`
 3. Open **Firestore › Rules**, paste in the contents of [`firestore.rules`](firestore.rules) and click **Publish**. It blocks all direct browser access; the server is not affected by rules.
    (With the Firebase CLI instead: `firebase deploy --only firestore:rules`.)
 
+## 1b. Turn on file storage for training documents (one time)
+
+Trainers upload training documents (PDF, Word, PowerPoint and so on, up to 20 MB) from the admin dashboard. The files are kept in Firebase Storage.
+
+1. In the Firebase console, open **Build › Storage › Get started**. Choose the location **asia-south1**. Firebase may ask you to switch the project to the pay-as-you-go **Blaze** plan first; it has a free monthly allowance.
+2. Open **Storage › Rules** and set them to block all direct browser access (the server is not affected by rules):
+   ```
+   rules_version = '2';
+   service firebase.storage { match /b/{bucket}/o { match /{allPaths=**} { allow read, write: if false; } } }
+   ```
+3. Note the bucket name shown at the top of the Storage page (for example `your-project.firebasestorage.app`). If it is not `<project-id>.firebasestorage.app`, add it in Vercel as `FIREBASE_STORAGE_BUCKET` (step 3).
+
+Clients never get a permanent file address: each time they open a document, the server gives them a download link that works for 15 minutes.
+
 ## 2. Get the service account key
 
 In the Firebase console, open **Project settings › Service accounts › Generate new private key**. A JSON file downloads. Keep it private: it gives full access to the database.
@@ -21,6 +35,7 @@ In the Vercel project, open **Settings › Environment Variables** and add:
 | --- | --- |
 | `FIREBASE_SERVICE_ACCOUNT` | the whole contents of the JSON file, pasted as is |
 | `ADMIN_PASSWORD` | the trainer password of your choice (there is no default) |
+| `FIREBASE_STORAGE_BUCKET` | optional: the Storage bucket name, only if it is not `<project-id>.firebasestorage.app` |
 
 Instead of `FIREBASE_SERVICE_ACCOUNT` you can set `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY` separately.
 
@@ -37,6 +52,7 @@ Until the Firebase settings are in place, the page shows a "Storage not connecte
 | Address | What it shows |
 | --- | --- |
 | `/` | Trainer sign-in first, with **Continue for Booking** for clients. A trainer who is already signed in goes straight to `/admin`. |
+| `/book/start` | Clients enter their Leadrat subdomain (`yourcompany`.leadrat.com), email and mobile number (with country code, checked against that country's mobile-number rules). Required before `/book`. |
 | `/book` | The client booking page (no password needed) |
 | `/admin/login` | Trainer sign-in (same page as `/`) |
 | `/admin` | Trainer admin. Opens only with a valid trainer session, otherwise it sends you to sign in. |
@@ -71,3 +87,4 @@ vercel dev
 - `certificates/{certificateId}`: issued certificates
 - `settings/config`: Academy link; `settings/meta`: write marker that serializes transactions
 - `loginAttempts/{hashed IP}`: failed trainer sign-ins, for the lockout
+- `documents/{documentId}`: training documents and links (title, Admin/User/both, file name and size or link). The files themselves are in Firebase Storage under `training-docs/`.

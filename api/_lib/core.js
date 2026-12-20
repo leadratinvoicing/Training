@@ -1,7 +1,7 @@
 /**
  * Leadrat Client Onboarding & Training: server logic.
  * createCore(store) works on a plain data object
- *   D = { sessions: [...], bookings: [...], certificates: [...], settings: { academyUrl, seeded } }
+ *   D = { sessions: [...], bookings: [...], certificates: [...], documents: [...], settings: { academyUrl, seeded } }
  * through a store with two methods:
  *   read()        → D (a fresh copy)
  *   transact(fn)  → runs fn(D) atomically and saves whatever fn changed in D
@@ -10,6 +10,8 @@
  */
 
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { parsePhoneNumberFromString } from 'libphonenumber-js/mobile';
+import { promises as dns } from 'node:dns';
 
 const TZ = 'Asia/Kolkata';
 const SESSION_HOURS = 12;
@@ -64,8 +66,111 @@ function ipKey(ip) { return createHash('sha256').update('lr-ip|' + String(ip || 
 function lockMsg(until) { const m = Math.max(1, Math.ceil((until - Date.now()) / 60000)); return 'Too many attempts, try again in ' + m + ' minute' + (m === 1 ? '' : 's') + '.'; }
 function seatsOf(b) { return String(b.seats || '').split(',').map(Number).filter((n) => n > 0); }
 
+/* ---------------- tenant rules ----------------
+   A tenant is the client's Leadrat CRM subdomain (the "sunrise" in sunrise.leadrat.com), which clients
+   enter before booking. Older bookings made before the subdomain was asked for fall back to the
+   company name, normalised so "Sunrise Realty Pvt. Ltd." and "sunrise realty" match.
+   Rule 1: a tenant can't have Admin Training and User Training on the same date.
+   Rule 2: after any booking, nobody from that tenant can book again for 7 days (counted from the
+           moment the booking was made). Cancelled bookings don't count. Trainers can still
+           reschedule bookings from the admin dashboard, which ignores these rules. */
+const TENANT_LOCK_MS = 7 * 24 * 3600 * 1000;
+const grpOf = (track) => (track === 'user' ? 'user' : 'admin');
+const GRP_NAME = { admin: 'Admin Training', user: 'User Training' };
+const SUB_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+/** "Sunrise", "sunrise.leadrat.com" or "https://sunrise.leadrat.com/x" → "sunrise"; '' if not a valid subdomain. */
+function cleanSub(v) {
+  const s = String(v || '').trim().toLowerCase().replace(/^https?:\/\//, '').split(/[/?#]/)[0].replace(/\.leadrat\.com\.?$/, '');
+  return SUB_RE.test(s) ? s : '';
+}
+/* Email: standard format (same rules as src/client.js), then the domain must be able to receive mail
+   (an MX record, or an address record as the RFC 5321 fallback). If DNS is slow or unreachable the
+   address is accepted, so a DNS hiccup never blocks a booking. */
+const LOCAL_RE = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*$/;
+const LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const TLD_RE = /^(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$/;
+function emailProblem(v) {
+  const e = String(v || '').trim();
+  if (!e) return 'Enter your email address.';
+  if (/\s/.test(e)) return 'An email address can\'t contain spaces.';
+  const at = e.lastIndexOf('@');
+  if (at < 1 || e.indexOf('@') !== at || at === e.length - 1) return 'Enter an email address like name@company.com.';
+  const local = e.slice(0, at), domain = e.slice(at + 1).toLowerCase();
+  if (e.length > 254 || local.length > 64) return 'This email address is too long.';
+  if (!LOCAL_RE.test(local)) return 'The part before @ has a character that isn\'t allowed, or a dot at the start, end or twice in a row.';
+  const labels = domain.split('.');
+  if (labels.length < 2 || !labels.every((l) => LABEL_RE.test(l))) return 'The part after @ isn\'t a valid domain (for example company.com).';
+  if (!TLD_RE.test(labels[labels.length - 1])) return 'The domain ending (like .com or .in) isn\'t valid.';
+  return '';
+}
+const mailDomains = new Map(); // domain → true/false, so repeat checks are instant
+async function domainTakesMail(domain) {
+  if (mailDomains.has(domain)) return mailDomains.get(domain);
+  const timeout = new Promise((r) => setTimeout(() => r('timeout'), 3000));
+  const look = (async () => {
+    try {
+      const mx = await dns.resolveMx(domain);
+      if (mx.length) return mx.some((r) => r.exchange && r.exchange !== '.'); // "." is a null MX: the domain refuses mail
+    } catch (e) { if (e.code !== 'ENODATA' && e.code !== 'ENOTFOUND') return 'unknown'; if (e.code === 'ENOTFOUND') return false; }
+    try { return (await dns.resolve4(domain)).length > 0; } catch (e) { if (e.code === 'ENODATA' || e.code === 'ENOTFOUND') { try { return (await dns.resolve6(domain)).length > 0; } catch (x) { return false; } } return 'unknown'; }
+  })();
+  const r = await Promise.race([look, timeout]);
+  if (r === true || r === false) mailDomains.set(domain, r);
+  return r !== false;
+}
+/** '' if the email is acceptable (format + domain can receive mail), else the reason. */
+async function checkEmail(v) {
+  const p = emailProblem(v); if (p) return p;
+  const domain = String(v).trim().split('@').pop().toLowerCase();
+  return (await domainTakesMail(domain)) ? '' : 'The domain ' + domain + ' can\'t receive email. Check the part after @.';
+}
+
+/** Mobile number in E.164 ("+919876543210") if it is a valid mobile number for its country, else ''. */
+function cleanMobile(v) {
+  const p = parsePhoneNumberFromString(String(v || '').slice(0, 30));
+  if (!p || !p.isValid()) return '';
+  // India (TRAI / DoT numbering plan): 10-digit mobile numbers start with 6, 7, 8 or 9.
+  if (p.country === 'IN' && !/^[6-9]\d{9}$/.test(p.nationalNumber)) return '';
+  return p.number;
+}
+function companyKey(company) {
+  return String(company || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\b(private|pvt|limited|ltd|llp|inc|co|company|corp|corporation)\b/g, ' ').replace(/\s+/g, '');
+}
+/** Tenant of a booking (or of { subdomain, company }): the subdomain, or the company name for older bookings. */
+function tenantKey(b) { return b.subdomain ? 'sd:' + b.subdomain : (companyKey(b.company) ? 'co:' + companyKey(b.company) : ''); }
+const tenantName = (b) => (b.subdomain ? b.subdomain + '.leadrat.com' : String(b.company || ''));
+function fmtWhen(ms) {
+  return new Intl.DateTimeFormat('en-IN', { timeZone: TZ, day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(ms)) + ' IST';
+}
+function fmtDay(ymd) {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(Date.UTC(y, m - 1, d)));
+}
+/** { company, last, lockUntil, dates: { 'YYYY-MM-DD': ['admin'|'user', ...] } } for the tenant of who ({ subdomain, company }), or null. */
+function tenantInfo(D, who, now = Date.now()) {
+  const key = tenantKey(who);
+  if (!key) return null;
+  const bs = D.bookings.filter((b) => b.status !== 'cancelled' && tenantKey(b) === key);
+  const last = bs.reduce((m, b) => Math.max(m, +b.at || 0), 0);
+  const dates = {};
+  bs.forEach((b) => { const g = grpOf(b.track); (dates[b.date] = dates[b.date] || []); if (!dates[b.date].includes(g)) dates[b.date].push(g); });
+  return { company: tenantName(who), last, lockUntil: last && last + TENANT_LOCK_MS > now ? last + TENANT_LOCK_MS : 0, dates };
+}
+
+/* ---------------- training documents ----------------
+   Trainers upload files (sent in chunks, joined in Firebase Storage) or add links.
+   Each is tagged for Admin Training, User Training or both; clients see them on their dashboard. */
+const DOC_TAGS = ['admin', 'user', 'both'];
+const DOC_CHUNK = 2.5 * 1024 * 1024; // bytes per upload request (Vercel caps request bodies at 4.5 MB)
+const DOC_MAX = 20 * 1024 * 1024;
+const DOC_MAX_PARTS = Math.ceil(DOC_MAX / DOC_CHUNK);
+const DOC_TYPES = { pdf: 'application/pdf', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', csv: 'text/csv', txt: 'text/plain', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', mp4: 'video/mp4', zip: 'application/zip' };
+function docOut(d) { return { id: d.id, kind: d.kind, title: d.title, track: d.track, url: d.kind === 'link' ? d.url : '', name: d.name || '', size: +d.size || 0, at: +d.at || 0 }; }
+function safeName(n) { return String(n || '').replace(/[^A-Za-z0-9._ -]+/g, '_').replace(/^[ ._]+/, '').slice(-100) || 'file'; }
+
 function sessOut(s) { return { id: s.id, track: s.track, date: s.date, time: s.time, dur: +s.dur || 60, cap: +s.cap || 0, trainer: s.trainer, status: s.status || 'open' }; }
-function itemOut(b) { return { bid: b.bid, sid: b.sid, track: b.track, date: b.date, time: b.time, dur: +b.dur || 60, trainer: b.trainer, seats: seatsOf(b), company: b.company, contact: b.contact, email: b.email, lang: b.lang, trainees: b.trainees, focus: b.focus, status: b.status, at: +b.at || 0 }; }
+function itemOut(b) { return { bid: b.bid, sid: b.sid, track: b.track, date: b.date, time: b.time, dur: +b.dur || 60, trainer: b.trainer, seats: seatsOf(b), company: b.company, subdomain: b.subdomain || '', mobile: b.mobile || '', contact: b.contact, email: b.email, lang: b.lang, trainees: b.trainees, focus: b.focus, status: b.status, at: +b.at || 0 }; }
 function certOut(c) { return { cid: c.cid, name: c.name, company: c.company, program: c.program, issued: c.issued, status: c.status || 'issued', at: +c.at || 0 }; }
 
 /** Starter schedule for the next 45 days (weekdays), added the first time there are no sessions. */
@@ -89,7 +194,7 @@ function account(D, token) {
   const items = {}; its.forEach((b) => { items[b.bid] = itemOut(b); });
   const certs = {}; D.certificates.filter((c) => c.token === token).forEach((c) => { certs[c.cid] = certOut(c); });
   const last = its.slice().sort((a, b) => (+a.at) - (+b.at)).pop();
-  return { profile: last ? { company: last.company, contact: last.contact, email: last.email, lang: last.lang } : null, items, certs };
+  return { profile: last ? { company: last.company, subdomain: last.subdomain || '', mobile: last.mobile || '', contact: last.contact, email: last.email, lang: last.lang } : null, items, certs };
 }
 
 /** Booking rules: one active booking per part, Part 2 ≥ 7 days after Part 1, Part 3 after Part 2, 7-day lock after a no-show. */
@@ -114,7 +219,8 @@ export function createCore(store) {
   if (!store) throw new Error('Storage not connected');
 
   /** Everything the page needs. Clients get only their own account; a signed-in trainer gets all accounts. */
-  async function api_state(token, session) {
+  /** sub: the subdomain the client entered before booking, so the page can show its tenant's 7-day pause and dates. */
+  async function api_state(token, session, sub) {
     let D = await store.read();
     if (!D.sessions.length && !D.settings.seeded) {
       await store.transact(async (T) => {
@@ -128,12 +234,17 @@ export function createCore(store) {
       if (b.status === 'cancelled') return;
       seatsOf(b).forEach((n) => seats.push({ sid: b.sid, n, bid: admin ? b.bid : 'booked' }));
     });
-    const out = { sessions: D.sessions.map(sessOut), seats, config: { academyUrl: D.settings.academyUrl || '' }, mine: validTok(token) ? account(D, token) : null, admin };
+    const docs = (D.documents || []).map(docOut).sort((a, b) => b.at - a.at);
+    const withTenant = (a, who) => Object.assign(a, { tenant: who ? tenantInfo(D, who) : null });
+    const cs = cleanSub(sub);
+    const mine = validTok(token) ? account(D, token) : null;
+    if (mine) withTenant(mine, cs ? { subdomain: cs } : mine.profile);
+    const out = { sessions: D.sessions.map(sessOut), seats, config: { academyUrl: D.settings.academyUrl || '' }, docs, mine, admin };
     if (admin) {
       const toks = {};
       D.bookings.forEach((b) => { if (b.token) toks[b.token] = 1; });
       D.certificates.forEach((c) => { if (c.token) toks[c.token] = 1; });
-      out.accounts = Object.keys(toks).map((t) => Object.assign({ uid: t }, account(D, t)));
+      out.accounts = Object.keys(toks).map((t) => { const a = Object.assign({ uid: t }, account(D, t)); return withTenant(a, a.profile); });
     }
     return out;
   }
@@ -170,8 +281,14 @@ export function createCore(store) {
     p = p || {};
     const f = p.form || {};
     const str = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
-    const form = { company: str(f.company, 120), contact: str(f.contact, 80), email: str(f.email, 120), lang: str(f.lang, 40), trainees: str(f.trainees, 600), focus: str(f.focus, 600) };
-    if (!form.company || !form.contact || !form.lang || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) return { ok: false, msg: 'Please fill in all required details.' };
+    const form = { company: str(f.company, 120), subdomain: cleanSub(f.subdomain), mobile: cleanMobile(f.mobile), contact: str(f.contact, 80), email: str(f.email, 120), lang: str(f.lang, 40), trainees: str(f.trainees, 600), focus: str(f.focus, 600) };
+    if (!form.subdomain) return { ok: false, msg: 'Please enter your Leadrat subdomain (the part before .leadrat.com).' };
+    if (!form.mobile) return { ok: false, msg: 'Please enter a valid mobile number for the selected country.' };
+    // Company and contact name are optional (the booking pop-up no longer asks for them); the company defaults to the subdomain.
+    if (!form.company) form.company = form.subdomain + '.leadrat.com';
+    if (!form.lang) return { ok: false, msg: 'Please choose the language for your training.' };
+    const emailErr = await checkEmail(form.email);
+    if (emailErr) return { ok: false, msg: emailErr };
     const nums = (Array.isArray(p.seats) ? p.seats : []).map(Number).filter((n, i, a) => Number.isInteger(n) && n > 0 && a.indexOf(n) === i).sort((a, b) => a - b);
 
     return store.transact(async (D) => {
@@ -186,6 +303,10 @@ export function createCore(store) {
       const e = elig(D, token, s.track);
       if (!e.ok) return { ok: false, msg: e.msg };
       if (s.date < e.min) return { ok: false, msg: 'This training can only be booked from ' + e.min + '.' };
+      const ti = tenantInfo(D, form);
+      if (ti && ti.lockUntil) return { ok: false, code: 'tenant_lock', msg: 'A training was already booked for ' + ti.company + ' on ' + fmtWhen(ti.last) + '. Your team can book again from ' + fmtWhen(ti.lockUntil) + ' (7 days after each booking). Contact your Leadrat trainer if you need a change.' };
+      const other = grpOf(s.track) === 'admin' ? 'user' : 'admin';
+      if (ti && (ti.dates[s.date] || []).includes(other)) return { ok: false, code: 'tenant_date', msg: ti.company + ' already has ' + GRP_NAME[other] + ' on ' + fmtDay(s.date) + '. Admin Training and User Training can\'t be on the same day, so please pick another date.' };
       let bid; do { bid = rid('LR-', 6); } while (D.bookings.some((b) => b.bid === bid));
       const row = Object.assign({ bid, token, sid: s.id, track: s.track, date: s.date, time: s.time, dur: s.dur, trainer: s.trainer, seats: nums.join(',') }, form, { status: 'confirmed', at: String(Date.now()), marked: '' });
       D.bookings.push(row);
@@ -197,6 +318,7 @@ export function createCore(store) {
   async function api_admin(session, action, p) {
     if (!isAdmin(session)) return { error: SESSION_EXPIRED, code: 'session' };
     p = p || {};
+    if (action === 'docChunk' || action === 'docFinish' || action === 'docDelete') return docAction(action, p);
     return store.transact(async (D) => {
       const find = (list, k, v) => list.find((x) => String(x[k]) === String(v));
       switch (action) {
@@ -235,6 +357,29 @@ export function createCore(store) {
           if (q.marked) b.marked = String(q.marked);
           break;
         }
+        case 'reschedule': {
+          // Trainer override: moves a booking to another session of the same training, ignoring the client booking rules.
+          const b = find(D.bookings, 'bid', p.bid); if (!b) return { error: 'Booking not found.' };
+          if (b.status !== 'confirmed') return { error: 'Only scheduled bookings can be moved.' };
+          const s = find(D.sessions, 'id', p.sid); if (!s) return { error: 'Session not found.' };
+          if (s.track !== b.track) return { error: 'Pick a session of the same training.' };
+          if (s.id === b.sid) return { error: 'The booking is already in that session.' };
+          const need = seatsOf(b).length || 1, used = {};
+          D.bookings.forEach((x) => { if (x.sid === s.id && x.status !== 'cancelled') seatsOf(x).forEach((n) => { used[n] = 1; }); });
+          const free = [];
+          for (let n = 1; n <= (+s.cap || 0) && free.length < need; n++) if (!used[n]) free.push(n);
+          if (free.length < need) return { error: 'That session has only ' + free.length + ' free seat' + (free.length === 1 ? '' : 's') + '; this booking needs ' + need + '.' };
+          Object.assign(b, { sid: s.id, date: s.date, time: s.time, dur: s.dur, trainer: s.trainer, seats: free.join(','), moved: String(Date.now()) });
+          return { ok: true, item: itemOut(b) };
+        }
+        case 'docLink': {
+          const title = String(p.title || '').trim().slice(0, 120), url = String(p.url || '').trim().slice(0, 1000);
+          if (!title) return { error: 'Enter a title.' };
+          if (!/^https:\/\/\S+$/.test(url)) return { error: 'Use a full https:// link.' };
+          D.documents = D.documents || [];
+          D.documents.push({ id: rid('DOC', 13), kind: 'link', title, track: DOC_TAGS.includes(p.track) ? p.track : 'both', url, at: String(Date.now()) });
+          break;
+        }
         case 'releaseSeat': {
           const n = +p.n;
           const b = D.bookings.find((x) => x.sid === String(p.sid) && x.status !== 'cancelled' && seatsOf(x).includes(n));
@@ -258,5 +403,58 @@ export function createCore(store) {
     });
   }
 
-  return { api_state, api_login, api_session, api_book, api_admin };
+  /** Document uploads and deletes: these touch Firebase Storage, so they run outside the data transaction. */
+  async function docAction(action, p) {
+    const files = store.files;
+    const fail = (e) => ({ error: 'File storage error: ' + String((e && e.message) || e) + '. Check that Firebase Storage is enabled for this project (see SETUP.md).' });
+    if (action === 'docDelete') {
+      const gone = await store.transact(async (D) => {
+        const d = (D.documents || []).find((x) => x.id === String(p.id));
+        if (d) D.documents = D.documents.filter((x) => x !== d);
+        return d || null;
+      });
+      if (gone && gone.path && files) { try { await files.remove(gone.path); } catch (e) { /* file already gone */ } }
+      return { ok: true };
+    }
+    if (!files) return { error: 'File storage is not set up on the server.' };
+    const id = String(p.id || '');
+    if (!/^[A-Za-z0-9]{16}$/.test(id)) return { error: 'Invalid upload.' };
+    if (action === 'docChunk') {
+      const n = +p.n, buf = Buffer.from(String(p.data || ''), 'base64');
+      if (!Number.isInteger(n) || n < 0 || n >= DOC_MAX_PARTS || !buf.length || buf.length > DOC_CHUNK) return { error: 'Invalid upload chunk.' };
+      try { await files.saveChunk(id, n, buf); } catch (e) { return fail(e); }
+      return { ok: true };
+    }
+    // docFinish: join the chunks into one file, then list it for clients.
+    const parts = +p.parts, name = safeName(p.name), ext = (name.split('.').pop() || '').toLowerCase();
+    const title = String(p.title || '').trim().slice(0, 120) || name;
+    if (!Number.isInteger(parts) || parts < 1 || parts > DOC_MAX_PARTS) return { error: 'Invalid upload.' };
+    if (!DOC_TYPES[ext]) return { error: 'This file type is not allowed. Use PDF, Word, PowerPoint, Excel, CSV, text, image, MP4 or ZIP.' };
+    let r;
+    try { r = await files.finish(id, parts, { name, type: DOC_TYPES[ext] }); } catch (e) { return fail(e); }
+    if (r.size > DOC_MAX) { try { await files.remove(r.path); } catch (e) { /* ignore */ } return { error: 'Files can be at most 20 MB.' }; }
+    return store.transact(async (D) => {
+      D.documents = D.documents || [];
+      D.documents.push({ id: 'DOC' + id.slice(0, 13), kind: 'file', title, track: DOC_TAGS.includes(p.track) ? p.track : 'both', path: r.path, name, size: r.size, at: String(Date.now()) });
+      return { ok: true };
+    });
+  }
+
+  /** A short-lived download link for a training document (anyone on the client page may open documents). */
+  async function api_doc(id) {
+    const D = await store.read();
+    const d = (D.documents || []).find((x) => x.id === String(id));
+    if (!d) return { error: 'This document was removed.' };
+    if (d.kind === 'link') return { url: d.url };
+    if (!store.files) return { error: 'File storage is not set up on the server.' };
+    return { url: await store.files.url(d.path) };
+  }
+
+  /** Checks an email address before the client continues (format, and that its domain can receive mail). */
+  async function api_email(email) {
+    const msg = await checkEmail(String(email || '').slice(0, 300));
+    return msg ? { ok: false, msg } : { ok: true };
+  }
+
+  return { api_state, api_login, api_session, api_book, api_admin, api_doc, api_email };
 }

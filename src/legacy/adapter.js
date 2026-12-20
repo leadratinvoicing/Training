@@ -21,7 +21,7 @@ window.claude = (function () {
   function saveSession(r) { pw = r.token; try { localStorage.setItem(SKEY, JSON.stringify({ token: r.token, exp: r.exp })); } catch (e) {} }
   function clearSession() { pw = null; try { localStorage.removeItem(SKEY); } catch (e) {} }
 
-  var L = { sessions: new Set(), seats: new Set(), config: new Set(), mine: new Set(), accounts: new Set() };
+  var L = { sessions: new Set(), seats: new Set(), config: new Set(), mine: new Set(), accounts: new Set(), docs: new Set() };
   var META = { fromCache: false, hasPendingWrites: false };
   var sDoc = function (id, x) { return { id: id, exists: !!x, data: function () { return x ? JSON.parse(JSON.stringify(x)) : undefined; }, metadata: META }; };
   var sCol = function (a) { return { docs: a, size: a.length, empty: !a.length, docChanges: function () { return []; }, metadata: META }; };
@@ -33,13 +33,15 @@ window.claude = (function () {
     if (key === 'seats') f(sCol(st.seats.map(function (x) { return sDoc(x.sid + '--' + x.n, x); })));
     if (key === 'config') f(sDoc('settings', st.config));
     if (key === 'mine') f(sDoc(token, st.mine));
+    if (key === 'docs') f(sCol((st.docs || []).map(function (d) { return sDoc(d.id, d); })));
     if (key === 'accounts' && st.accounts) f(sCol(st.accounts.map(function (a) { return sDoc(a.uid, a); })));
   }
   async function refresh() {
     if (busy) { again = true; return; }
     busy = true;
     try {
-      last = await run('api_state', token, pw || '');
+      var cl = null; try { cl = JSON.parse(localStorage.getItem('lr_client') || 'null'); } catch (e) {}
+      last = await run('api_state', token, pw || '', (cl && cl.subdomain) || '');
       Object.keys(L).forEach(function (k) { L[k].forEach(function (f) { try { deliver(k, f); } catch (e) { console.error(e); } }); });
     } catch (e) { console.warn('refresh failed', e); }
     finally { busy = false; if (again) { again = false; refresh(); } }
@@ -50,7 +52,7 @@ window.claude = (function () {
 
   function listen(key, next) { L[key].add(next); if (last) deliver(key, next); kick(); return function () { L[key].delete(next); }; }
   function keyOfDoc(path) { return path === 'config/settings' ? 'config' : path === 'bookings/' + token ? 'mine' : null; }
-  function keyOfCol(path) { return path === 'bookings' ? 'accounts' : (path === 'sessions' || path === 'seats') ? path : null; }
+  function keyOfCol(path) { return path === 'bookings' ? 'accounts' : path === 'documents' ? 'docs' : (path === 'sessions' || path === 'seats') ? path : null; }
 
   async function admin(action, payload) {
     var r = await run('api_admin', pw || '', action, payload);
@@ -83,7 +85,24 @@ window.claude = (function () {
   var db = {
     doc: docRef,
     collection: function (path) { return { path: path, onSnapshot: function (next, err) { var k = keyOfCol(path); if (!k) { if (err) err({ code: 'invalid_argument', message: 'Unsupported' }); return function () {}; } return listen(k, next); }, doc: function (id) { return docRef(path + '/' + id); } }; },
-    book: async function (p) { var r = await run('api_book', token, p); await refresh(); return r; }
+    book: async function (p) { var r = await run('api_book', token, p); await refresh(); return r; },
+    /* Trainer actions that aren't plain document writes (reschedule, add link, delete document). */
+    admin: async function (action, payload) { var r = await admin(action, payload); await refresh(); return r; },
+    /* Short-lived link for a training document. */
+    openDoc: async function (id) { var r = await run('api_doc', id); if (!r || r.error) throw { code: 'not_found', message: (r && r.error) || 'Could not open this document.' }; return r.url; },
+    /* Uploads a file in 2.5 MB pieces (each request stays under Vercel's 4.5 MB limit), then lists it. */
+    uploadDoc: async function (file, meta, onProgress) {
+      var CHUNK = 2.5 * 1024 * 1024, parts = Math.max(1, Math.ceil(file.size / CHUNK));
+      var id = Array.from(crypto.getRandomValues(new Uint8Array(16)), function (x) { return CH[x % CH.length]; }).join('').replace(/[^A-Za-z0-9]/g, 'x');
+      for (var n = 0; n < parts; n++) {
+        var buf = new Uint8Array(await file.slice(n * CHUNK, (n + 1) * CHUNK).arrayBuffer()), bin = '';
+        for (var i = 0; i < buf.length; i += 32768) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 32768));
+        await admin('docChunk', { id: id, n: n, data: btoa(bin) });
+        if (onProgress) onProgress((n + 1) / parts);
+      }
+      var r = await admin('docFinish', { id: id, parts: parts, name: file.name, title: meta.title, track: meta.track });
+      await refresh(); return r;
+    }
   };
 
   /* Trainer mode: the /admin route (AdminGate) has already checked the session; here a saved,

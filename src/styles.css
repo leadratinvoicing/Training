@@ -257,7 +257,7 @@ label.f{display:grid;gap:6px;font-size:13px;font-weight:700}
 
 footer{background:var(--deep);color:#bfe3da;margin-top:40px}
 footer .wrap{padding-block:24px;display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center;justify-content:space-between;font-size:14px}
-footer .logo{height:24px;color:#fff}
+footer .logo{height:24px;color:var(--brand)}
 #admin:not(.hide)+footer{margin-top:0}
 
 #bar{position:fixed;left:12px;right:12px;bottom:12px;z-index:25;max-width:1000px;margin:0 auto;background:var(--deep);color:#fff;border-radius:18px;box-shadow:0 12px 40px rgb(0 0 0/.25);transform:translateY(140%);transition:transform .25s ease}
@@ -320,7 +320,7 @@ pre.ics{background:var(--soft);border-radius:12px;padding:12px;font-size:12px;ma
 /* ---- sign-in and 404 pages ---- */
 .auth{min-height:100vh;display:grid;grid-template-rows:auto 1fr auto;background:radial-gradient(1200px 500px at 50% -10%,var(--soft),transparent 70%),var(--bg)}
 .auth-top{padding:16px 24px;border-bottom:1px solid var(--line);background:var(--card)}
-.auth-top .lockup{color:var(--ink);text-decoration:none}
+.auth-top .lockup{color:var(--brand);text-decoration:none}
 .auth-main{display:grid;place-items:center;padding:32px 16px}
 .auth-foot{text-align:center;font-size:13px;color:var(--mut);padding:18px}
 .auth-card{width:min(420px,100%);padding:32px 28px;display:grid;gap:10px}
@@ -356,13 +356,63 @@ pre.ics{background:var(--soft);border-radius:12px;padding:12px;font-size:12px;ma
 .auth-sm-btn{min-height:32px!important;font-size:12px;border-radius:8px}
 /* Two dashboards, never mixed: data-view on <html> is set by BookingPage ("/book" = client, "/admin" = trainer). */
 [data-view=admin] .hero,[data-view=admin] .snav,[data-view=admin] #notice,[data-view=admin] #status,[data-view=admin] #book,
-[data-view=admin] #curriculum,[data-view=admin] #certify,[data-view=admin] #certificates,[data-view=admin] #bar,
+[data-view=admin] #curriculum,[data-view=admin] #docs,[data-view=admin] #certify,[data-view=admin] #certificates,[data-view=admin] #bar,
 [data-view=admin] #adminBtn,[data-view=admin] footer span{display:none!important}
 [data-view=admin] #admin{margin-top:0;border-top:0}
 [data-view=client] #admin,[data-view=client] #adminBtn,[data-view=client] #signOutBtn{display:none!important}
+/* Admin / User Training filter: one curriculum card at a time, with a switch link. */
+.cur2.single{grid-template-columns:minmax(0,1fr)}
+.grpsw{margin:14px 0 0}
+.grpsw-btn{cursor:pointer;font-size:15px}
+.grpsw-btn:hover{text-decoration:underline}
+#tracks .grpsw-btn{margin-top:6px}
+/* Training documents & links */
+.docs{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+.doc{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:14px;align-items:center;padding:16px 18px;text-align:left;color:var(--ink);text-decoration:none;font:inherit;cursor:pointer;width:100%}
+.doc:hover{border-color:var(--brand)}
+.doc b{display:block;font-size:16px;overflow-wrap:anywhere}
+.doc .mut{font-size:13px}
+.dic{width:44px;height:44px;border-radius:12px;background:var(--soft);color:var(--brand-d);display:grid;place-items:center}
+.dic svg{width:22px;height:22px}
+.dopen{font-size:13px;font-weight:700;color:var(--brand-d);white-space:nowrap}
+.docs .cempty{grid-template-columns:1fr}
+/* Trainer reschedule form inside a booking row */
+.mv{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px;align-items:end;padding-top:6px}
+.mv .f{flex:1 1 320px}
+/* "/book/start": subdomain, email and mobile number before booking */
+/* Same look as the first card: centred title, small centred labels, 48px rounded fields */
+.start-card .f{text-align:center;justify-content:center;margin-top:6px;font-size:14px;font-weight:600;color:var(--mut)}
+.start-card .err{text-align:center;min-height:0;font-size:12px}
+.start-card .err:empty{display:none}
+.start-card .auth-client{margin-top:12px}
+.start-card .auth-back{font-size:13px}
+.start-in,.sub-row,.ph-row{min-height:48px;border:1.5px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font-size:16px}
+.start-in{width:100%;padding:0 14px}
+.sub-row,.ph-row{display:flex;align-items:stretch;overflow:hidden}
+.sub-row input,.ph-row input{flex:1;min-width:0;border:0;background:none;color:inherit;font:inherit;padding:0 14px;outline:none}
+.sub-suffix{display:flex;align-items:center;padding:0 14px;background:var(--bg);border-left:1.5px solid var(--line);color:var(--mut);font-weight:600;white-space:nowrap}
+.start-in:focus,.sub-row:focus-within,.ph-row:focus-within{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px rgb(93 197 174/.25)}
+.start-in[aria-invalid=true],.sub-row.bad,.ph-row.bad{border-color:var(--red)}
+.ph-cc{position:relative;display:flex;align-items:center;padding:0 12px;background:var(--bg);border-right:1.5px solid var(--line);font-weight:600;white-space:nowrap}
+.ph-cc select{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+/* Booking dialog: the account entered on /book/start */
+.acct{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 14px;border:1.5px dashed var(--line);border-radius:12px}
+.acct small{display:block;font-size:12px;color:var(--mut);font-weight:600}
+.acct b{display:block;font-size:16px}
+.acct .mut{font-size:14px}
 /* Centred card: icon, title, label and messages. */
 .auth-card{text-align:center}
 .auth-card .auth-badge{justify-self:center}
 .auth-sm .pw-toggle{display:grid;place-items:center;color:var(--mut)}
 .auth-sm .pw-toggle svg{width:16px;height:16px}
 .auth-sm .pw-toggle:hover{color:var(--ink)}
+.ph-cc small{font-size:11px;font-weight:700;color:var(--mut);margin-right:2px}
+/* Booking pop-up: review list */
+.rv{display:grid;gap:10px;margin:0;padding:16px 18px;border-radius:14px;background:var(--soft)}
+.rv>div{display:grid;grid-template-columns:140px minmax(0,1fr);gap:12px}
+.rv dt{color:var(--mut);font-size:14px;font-weight:600}
+.rv dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.rv dd .mut{font-weight:500;font-size:14px}
+@media(max-width:520px){.rv>div{grid-template-columns:1fr;gap:2px}}
+.start-hint{margin:0;font-size:12px;color:var(--mut);text-align:center}
+.start-hint .linkbtn{min-height:0;font-size:12px;padding:0;text-decoration:underline;cursor:pointer}
