@@ -17,6 +17,8 @@ const TRACKS=[
 const SLOT={id:'admin',grp:'admin',name:'Admin Training slot',short:'Admin',sub:'Any part · set by the first booking',dur:120,max:5};
 const PARTS=['p1','p2','p3'];
 const isPool=t=>!!(TRACKS.find(x=>x.id===t)||{}).pool;
+/* Subtitle for one booked or selected session: a pool training shows only its own details, not the whole weekly plan. */
+const subOf=t=>isPool(t)?`Pool training · ${T(t).dur} min`:T(t).sub;
 const PROG={admin:'Admin Training',user:'User Training'};
 const DAYS=50;
 const $=s=>document.querySelector(s);
@@ -291,8 +293,8 @@ $('#contBtn').onclick=()=>{
  const row=(k,v)=>`<div><dt>${k}</dt><dd>${v}</dd></div>`;
  $('#dlgT').textContent='Review your booking';
  $('#dlgB').innerHTML=`<form id="dForm" style="display:grid;gap:14px" novalidate>
-  <dl class="rv">${row('Training',esc(T(s.track).name)+'<br><span class="mut">'+esc(T(s.track).sub)+'</span>')}${row('Date',esc(fDate(s.date)))}${row('Time',esc(range(s))+' IST')}${row('Seats',esc([...S.sel].sort((a,b)=>a-b).map(lbl).join(', ')))}${row('Leadrat account',esc(cl.subdomain)+'.leadrat.com')}${row('Email',esc(cl.email))}${row('Mobile',esc(fPhone(cl.mobile)))}</dl>
-  ${s.lang?`<p class="mut" style="margin:0">This pool training is held in <b>${esc(s.lang)}</b>.</p>`:`<label class="f">Training language *<span style="display:contents">${langSel('fLang',lang)}</span></label>`}
+  <dl class="rv">${row('Training',esc(T(s.track).name)+'<br><span class="mut">'+esc(subOf(s.track))+'</span>')}${row('Date',esc(fDate(s.date)))}${row('Time',esc(range(s))+' IST')}${s.lang?row('Language',esc(s.lang)):''}${row('Seats',esc([...S.sel].sort((a,b)=>a-b).map(lbl).join(', ')))}${row('Leadrat account',esc(cl.subdomain)+'.leadrat.com')}${row('Email',esc(cl.email))}${row('Mobile',esc(fPhone(cl.mobile)))}</dl>
+  ${s.lang?'':`<label class="f">Training language *<span style="display:contents">${langSel('fLang',lang)}</span></label>`}
   <p class="err" id="fErr" role="alert"></p>
   <div class="btns"><button class="btn pri" type="submit">Proceed →</button><button class="btn" type="button" id="fBack">Change seats</button><a class="linkbtn" href="/book/start" style="align-self:center">Change account details</a></div>
  </form>`;
@@ -348,7 +350,7 @@ function receipt(it,fresh){
  $('#dlgT').textContent='';
  $('#dlgB').innerHTML=`${fresh?`<div class="okhead"><i aria-hidden="true">✓</i><div><h2 style="font-size:26px">You're booked!</h2><span class="mut" style="font-size:14px">Seats are now locked for everyone else.</span></div></div>`:''}
  <div class="ticket"><div class="t1"><div><small>Booking ID</small><div class="bid">${esc(it.bid)}</div></div><i class="logo" role="img" aria-label="Leadrat"></i></div><div class="perf"></div>
- <dl><div><dt>Training</dt><dd>${esc(T(it.track).name)}<br><span class="mut" style="font-weight:500">${esc(T(it.track).sub)}</span></dd></div><div><dt>Date</dt><dd>${esc(fDate(it.date))}</dd></div><div><dt>Time</dt><dd>${esc(fTime(it.time))} – ${esc(fTime(endT(it.time,it.dur)))} IST</dd></div><div><dt>Seats</dt><dd>${esc((it.seats||[]).map(lbl).join(', '))}</dd></div><div><dt>Language</dt><dd>${esc(it.lang||'—')}</dd></div><div><dt>Company</dt><dd>${esc(it.company)}${it.subdomain&&it.company!==it.subdomain+'.leadrat.com'?`<br><span class="mut" style="font-weight:500">${esc(it.subdomain)}.leadrat.com</span>`:''}</dd></div><div><dt>Contact</dt><dd>${it.contact?esc(it.contact)+'<br>':''}<span class="mut" style="font-weight:500">${esc(it.email)}${it.mobile?' · '+esc(fPhone(it.mobile)):''}</span></dd></div></dl></div>
+ <dl><div><dt>Training</dt><dd>${esc(T(it.track).name)}<br><span class="mut" style="font-weight:500">${esc(subOf(it.track))}</span></dd></div><div><dt>Date</dt><dd>${esc(fDate(it.date))}</dd></div><div><dt>Time</dt><dd>${esc(fTime(it.time))} – ${esc(fTime(endT(it.time,it.dur)))} IST</dd></div><div><dt>Seats</dt><dd>${esc((it.seats||[]).map(lbl).join(', '))}</dd></div><div><dt>Language</dt><dd>${esc(it.lang||'—')}</dd></div><div><dt>Company</dt><dd>${esc(it.company)}${it.subdomain&&it.company!==it.subdomain+'.leadrat.com'?`<br><span class="mut" style="font-weight:500">${esc(it.subdomain)}.leadrat.com</span>`:''}</dd></div><div><dt>Contact</dt><dd>${it.contact?esc(it.contact)+'<br>':''}<span class="mut" style="font-weight:500">${esc(it.email)}${it.mobile?' · '+esc(fPhone(it.mobile)):''}</span></dd></div></dl></div>
  <div class="bigdisc" style="padding:12px 14px"><p style="font-size:14px"><b style="font-size:15px">Please attend on time.</b> A missed session blocks rebooking for 7 days.</p></div>
  <div class="btns"><button class="btn pri" id="icsBtn">Download calendar (.ics)</button><button class="btn" id="copyBtn">Copy details</button>${fresh?'<button class="btn" id="again">Done</button>':''}</div><div id="icsOut"></div>`;
  openOv();
@@ -360,7 +362,7 @@ function icsText(it){
  `UID:${it.bid}@leadrat-training`,`DTSTAMP:${new Date().toISOString().replace(/[-:]/g,'').slice(0,15)}Z`,
  `DTSTART:${icsDt(it.date,it.time)}`,`DTEND:${icsDt(it.date,endT(it.time,it.dur))}`,
  `SUMMARY:${e('Leadrat '+T(it.track).name)}`,
- `DESCRIPTION:${e(`${T(it.track).sub}\nBooking ID ${it.bid}\nSeats: ${(it.seats||[]).map(lbl).join(', ')}\nLanguage: ${it.lang||'-'}\nCompany: ${it.company}${it.trainer?'\nTrainer: '+it.trainer:''}\nAttendance is mandatory. A missed session blocks rebooking for 7 days.`)}`,
+ `DESCRIPTION:${e(`${subOf(it.track)}\nBooking ID ${it.bid}\nSeats: ${(it.seats||[]).map(lbl).join(', ')}\nLanguage: ${it.lang||'-'}\nCompany: ${it.company}${it.trainer?'\nTrainer: '+it.trainer:''}\nAttendance is mandatory. A missed session blocks rebooking for 7 days.`)}`,
  'BEGIN:VALARM','TRIGGER:-PT30M','ACTION:DISPLAY','DESCRIPTION:Leadrat training starts in 30 minutes','END:VALARM',
  'END:VEVENT','END:VCALENDAR'].join('\r\n');
 }
