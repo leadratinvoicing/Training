@@ -72,8 +72,8 @@ export default function TeamSignupPage() {
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
           </div>
           <h1>Account approved</h1>
-          <p className="mut">Your account <b>{done}</b> is ready. A Leadrat admin will now assign your role. Once that's done, sign in with your email and password.</p>
-          <a className="btn pri auth-client" href="/">Back to sign in</a>
+          <p className="mut">Your account <b>{done}</b> is ready. You can sign in now with your email and password. A Leadrat admin will assign your role, which unlocks the dashboard tools.</p>
+          <a className="btn pri auth-client" href="/">Sign in</a>
         </section>
       </AuthShell>
     );

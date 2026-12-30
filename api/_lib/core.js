@@ -75,8 +75,8 @@ function readToken(tok) {
 }
 
 /* ---------------- Leadrat team accounts, roles and permissions ----------------
-   Team members sign up with a @leadrat.com email. The account is approved at once but has no role,
-   so it can't open the dashboard until someone with the manage_users permission assigns one.
+   Team members sign up with a @leadrat.com email. The account is approved at once and can sign in,
+   but has no role (no permissions) until someone with the manage_users permission assigns one.
    Signing in with ADMIN_PASSWORD is the built-in Super Admin, used to assign the first roles.
    (Accounts saved as 'pending' by an earlier version are treated the same: approved, no role yet.)
    A team member's role and status are looked up on every request, so a role change, disabling or
@@ -105,7 +105,7 @@ const ACTION_PERM = {
   upsertCert: 'manage_certificates',
   setConfig: 'manage_content', docLink: 'manage_content', docChunk: 'manage_content', docFinish: 'manage_content', docDelete: 'manage_content', helpSave: 'manage_content', helpDelete: 'manage_content',
   staffApprove: 'manage_users', staffReject: 'manage_users', staffUpdate: 'manage_users', staffRemove: 'manage_users', staffReset: 'manage_users', roleSave: 'manage_users', roleDelete: 'manage_users',
-  myPassword: 'view_dashboard',
+  myPassword: '', // any signed-in team member, even before a role is assigned
 };
 function rolesOf(D) {
   const saved = Array.isArray(D.settings.roles) ? D.settings.roles : DEFAULT_ROLES.slice(1);
@@ -118,10 +118,12 @@ function principal(D, tok) {
   if (!p) return null;
   if (p.r === 'admin') return { kind: 'super', uid: '', name: 'Super Admin (master password)', role: 'Super Admin', roleId: SUPER_ROLE, perms: PERM_KEYS.slice() };
   const s = (D.staff || []).find((x) => x.id === p.uid);
-  if (!s || s.status !== 'active' || (+s.pwv || 0) !== (+p.v || 0)) return null;
+  if (!s || s.status === 'disabled' || (+s.pwv || 0) !== (+p.v || 0)) return null;
   const role = rolesOf(D).find((r) => r.id === s.role);
-  if (!role) return null;
-  return { kind: 'staff', uid: s.id, name: (s.first + ' ' + s.last).trim(), email: s.email, role: role.name, roleId: role.id, perms: role.perms.slice() };
+  const base = { kind: 'staff', uid: s.id, name: (s.first + ' ' + s.last).trim(), email: s.email };
+  // Signed in, but no role yet: no permissions until an admin assigns one.
+  if (!role) return Object.assign(base, { role: 'No role yet', roleId: '', perms: [] });
+  return Object.assign(base, { role: role.name, roleId: role.id, perms: role.perms.slice() });
 }
 const can = (me, perm) => !!me && me.perms.includes(perm);
 function staffOut(s) {
@@ -409,12 +411,12 @@ export function createCore(store) {
     const mine = validTok(token) ? account(D, token) : null;
     if (mine) withTenant(mine, cs ? { subdomain: cs } : mine.profile);
     const out = { sessions: D.sessions.map((s) => sessOut(s, s.track === 'admin' ? slotPart(D, s.id) : '')), seats, config: { academyUrl: D.settings.academyUrl || '', help: helpOf(D) }, docs, mine, admin };
+    if (me) out.me = me;
     if (admin) {
       const toks = {};
       D.bookings.forEach((b) => { if (b.token) toks[b.token] = 1; });
       D.certificates.forEach((c) => { if (c.token) toks[c.token] = 1; });
       out.accounts = Object.keys(toks).map((t) => { const a = Object.assign({ uid: t }, account(D, t)); return withTenant(a, a.profile); });
-      out.me = me;
       if (can(me, 'manage_users')) {
         out.staff = (D.staff || []).map(staffOut).sort((a, b) => +b.at - +a.at);
         out.roles = rolesOf(D);
@@ -446,7 +448,7 @@ export function createCore(store) {
   async function api_session(session) {
     if (!readToken(session)) return { ok: false };
     const me = principal(await store.read(), session);
-    return can(me, 'view_dashboard') ? { ok: true, me } : { ok: false };
+    return me ? { ok: true, me } : { ok: false };
   }
 
   /** Leadrat team sign-up. The account waits for approval. ip is set by api/rpc.js. */
@@ -499,8 +501,6 @@ export function createCore(store) {
     }
     if (att) await att.del(key);
     if (s.status === 'disabled') return { ok: false, msg: 'Your account is disabled. Please contact a Leadrat admin.' };
-    if (!s.role) return { ok: false, msg: 'Your account is approved. A Leadrat admin will assign your role soon; you can sign in after that.' };
-    if (!rolesOf(D).some((r) => r.id === s.role && r.perms.includes('view_dashboard'))) return { ok: false, msg: 'Your role does not include dashboard access. Please contact a Leadrat admin.' };
     await store.transact(async (T) => { const x = (T.staff || []).find((y) => y.id === s.id); if (x) x.lastLogin = String(Date.now()); });
     return Object.assign({ ok: true }, issueSession({ r: 'staff', uid: s.id, v: +s.pwv || 0 }));
   }
@@ -579,10 +579,10 @@ export function createCore(store) {
   async function api_admin(session, action, p) {
     if (!readToken(session)) return { error: SESSION_EXPIRED, code: 'session' };
     const me = principal(await store.read(), session);
-    if (!can(me, 'view_dashboard')) return { error: SESSION_EXPIRED, code: 'session' };
+    if (!me) return { error: SESSION_EXPIRED, code: 'session' };
     const need = ACTION_PERM[action];
-    if (!need) return { error: 'Unknown action.' };
-    if (!can(me, need)) return { error: 'Your role (' + me.role + ') does not allow this. Ask a Leadrat admin with "Manage users" to change your role.', code: 'perm' };
+    if (need === undefined) return { error: 'Unknown action.' };
+    if (need && !can(me, need)) return { error: 'Your role (' + me.role + ') does not allow this. Ask a Leadrat admin with "Manage users" to change your role.', code: 'perm' };
     p = p || {};
     if (action === 'docChunk' || action === 'docFinish' || action === 'docDelete') return docAction(action, p);
     return store.transact(async (D) => {

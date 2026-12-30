@@ -111,7 +111,7 @@
     <h2 id="adminH">Trainer admin dashboard</h2>
     <p class="mut" style="margin:6px 0 0">Visible only to signed-in Leadrat team members. Every change updates client dashboards instantly.</p>
     <p class="permnote hide" id="permNote"></p>
-    <div class="stat" id="stats"></div>
+    <div class="stat" id="stats" data-perm="view_dashboard"></div>
 
     <div data-staff class="hide">
     <h3>My account</h3>
@@ -177,6 +177,7 @@
     <div id="aHelp"></div>
     </div>
 
+    <div data-perm="view_dashboard">
     <h3>Dedicated training requests</h3>
     <p class="mut" style="margin:-4px 0 12px;font-size:14px">Private sessions clients asked for (minimum 5 admins or 10 users). Confirm a date and time, or decline.</p>
     <p class="amsg" id="rqMsg" role="status"></p>
@@ -207,6 +208,7 @@
     <h3>Sessions &amp; seat map</h3>
     <div class="tools"><label class="f" style="flex:0 1 220px">Show<select id="sRange"><option value="7">Next 7 days</option><option value="30">Next 30 days</option><option value="all">All upcoming</option><option value="past">Past sessions</option></select></label><label class="f" style="flex:0 1 260px">Training<select id="sTrack"><option value="">All trainings</option></select></label></div>
     <div id="aSessions"></div>
+    </div>
   </div>
 </section>
 

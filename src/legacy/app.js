@@ -601,7 +601,7 @@ function applyPerms(){
  const adm=$('#admin');Object.keys(PERM_SHORT).forEach(p=>adm.classList.toggle('np-'+p,!meCan(p)));
  const w=$('#whoAmI');w.innerHTML=`<b>${esc(me.kind==='staff'?me.name:'Super Admin')}</b><small>${esc(me.kind==='staff'?me.role:'master password')}</small>`;w.classList.remove('hide');
  const miss=Object.keys(PERM_SHORT).filter(p=>!meCan(p));
- $('#permNote').innerHTML=miss.length?`Signed in as <b>${esc(me.role)}</b>. Some tools are hidden or read-only for your role: ${miss.map(p=>esc(PERM_SHORT[p])).join(', ')}.`:'';
+ $('#permNote').innerHTML=!me.perms.length?'Welcome! Your account is approved. A Leadrat admin will assign your role soon; the dashboard tools appear here as soon as they do. Meanwhile you can change your password below.':miss.length?`Signed in as <b>${esc(me.role)}</b>. Some tools are hidden or read-only for your role: ${miss.map(p=>esc(PERM_SHORT[p])).join(', ')}.`:'';
  $('#permNote').classList.toggle('hide',!miss.length);
  if(me.kind==='staff')$('#myInfo').innerHTML=`<b>${esc(me.name)}</b><span class="mut">${esc(me.email||'')} · ${esc(me.role)}</span>`;
 }
