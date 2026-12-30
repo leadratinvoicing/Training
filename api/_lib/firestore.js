@@ -2,12 +2,13 @@
  * Firestore store for core.js.
  * Collections: sessions (doc id = session id), bookings (doc id = booking id),
  * certificates (doc id = certificate id), documents (training documents and links, doc id = document id),
- * settings/config (academyUrl, seeded).
+ * staff (Leadrat team accounts with hashed passwords, doc id = staff id),
+ * settings/config (academyUrl, seeded, help articles, roles).
  * loginAttempts/{hashed IP}: failed trainer sign-ins (for the lockout).
  * Every transact() also reads and writes settings/meta, so writes are serialized:
  * two bookings for the same seat can't both commit.
  */
-const COLS = { sessions: 'id', bookings: 'bid', certificates: 'cid', documents: 'id' };
+const COLS = { sessions: 'id', bookings: 'bid', certificates: 'cid', documents: 'id', staff: 'id' };
 
 const clean = (o) => JSON.parse(JSON.stringify(o)); // drops undefined fields, which Firestore rejects
 

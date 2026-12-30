@@ -588,6 +588,70 @@ $('#aReq').addEventListener('click',async e=>{const b=e.target.closest('[data-rq
  if(!arm(b,'Click again to decline'))return;
  const fm=b.closest('[data-rqok]'),m=$('#rqMsg');
  try{const r=await db.admin('declineRequest',{bid:fm.dataset.rqok,note:fm.note.value});m.textContent=r&&r.error?r.error:'Request declined.'}catch(x){m.textContent='Could not decline: '+(x?.message||'error')}});
+/* ---------- Team & roles (Leadrat internal accounts) ---------- */
+let team={me:null,staff:null,roles:null,perms:null},teamKey='';
+const PERM_SHORT={view_dashboard:'View dashboard',manage_sessions:'Manage sessions',manage_bookings:'Manage bookings',manage_certificates:'Manage certificates',manage_content:'Manage content',manage_users:'Manage users'};
+const meCan=p=>!!(team.me&&team.me.perms.includes(p));
+const roleName=id=>((team.roles||[]).find(r=>r.id===id)||{}).name||'No role';
+const sName2=s=>`${s.first} ${s.last}`.trim();
+function applyPerms(){
+ const me=team.me;if(!me)return;
+ document.querySelectorAll('#admin [data-perm]').forEach(el=>el.classList.toggle('hide',!meCan(el.dataset.perm)));
+ document.querySelectorAll('#admin [data-staff]').forEach(el=>el.classList.toggle('hide',me.kind!=='staff'));
+ const adm=$('#admin');Object.keys(PERM_SHORT).forEach(p=>adm.classList.toggle('np-'+p,!meCan(p)));
+ const w=$('#whoAmI');w.innerHTML=`<b>${esc(me.kind==='staff'?me.name:'Super Admin')}</b><small>${esc(me.kind==='staff'?me.role:'master password')}</small>`;w.classList.remove('hide');
+ const miss=Object.keys(PERM_SHORT).filter(p=>!meCan(p));
+ $('#permNote').innerHTML=miss.length?`Signed in as <b>${esc(me.role)}</b>. Some tools are hidden or read-only for your role: ${miss.map(p=>esc(PERM_SHORT[p])).join(', ')}.`:'';
+ $('#permNote').classList.toggle('hide',!miss.length);
+ if(me.kind==='staff')$('#myInfo').innerHTML=`<b>${esc(me.name)}</b><span class="mut">${esc(me.email||'')} · ${esc(me.role)}</span>`;
+}
+function rTeam(){
+ applyPerms();
+ if(!meCan('manage_users')||!team.staff)return;
+ // Don't redraw under an open role picker.
+ const ae=document.activeElement;if(ae&&ae.closest('#tPend,#tStaff')&&ae.matches('select'))return;
+ const staff=team.staff,roles=team.roles,isSuper=team.me.roleId==='super';
+ const roleOpts=(sel,lock)=>roles.filter(r=>r.id!=='super'||isSuper||r.id===sel).map(r=>`<option value="${esc(r.id)}" ${r.id===sel?'selected':''} ${lock&&r.id!==sel?'disabled':''}>${esc(r.name)}</option>`).join('');
+ const pend=staff.filter(s=>s.status==='pending');
+ $('#tPendN').textContent=pend.length||'';
+ $('#tPend').innerHTML=pend.map(s=>`<div class="brow tm" data-st="${esc(s.id)}"><div><b>${esc(sName2(s))}</b><div class="mut">${esc(s.email)} · ${esc(fPhone(s.mobile))}${s.country?' · '+esc(s.country):''}</div><div class="mut">Signed up ${esc(fWhen(+s.at))}</div></div><div><label class="f sm">Role<select data-role-for="${esc(s.id)}"><option value="">Choose a role…</option>${roleOpts('')}</select></label></div><div class="acts"><button class="btn sm pri" type="button" data-ta="approve">Approve</button><button class="btn sm" type="button" data-ta="reject">Reject</button></div></div>`).join('')||'<div class="empty">No sign-ups waiting for approval.</div>';
+ const rf=$('#tRoleF'),rv=rf.value;rf.innerHTML='<option value="">All roles</option>'+roles.map(r=>`<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('');rf.value=roles.some(r=>r.id===rv)?rv:'';
+ const q=$('#tSearch').value.trim().toLowerCase();
+ const mem=staff.filter(s=>s.status!=='pending'&&(!rf.value||s.role===rf.value)&&(!q||[sName2(s),s.email,s.mobile].join(' ').toLowerCase().includes(q)));
+ $('#tStaffN').textContent=staff.filter(s=>s.status!=='pending').length||'';
+ $('#tStaff').innerHTML=mem.map(s=>{const self=s.id===team.me.uid,lock=self||(s.role==='super'&&!isSuper);
+  return `<div class="brow tm${s.status==='disabled'?' off':''}" data-st="${esc(s.id)}"><div><b>${esc(sName2(s))}</b>${self?' <span class="badge b-sch">You</span>':''}<div class="mut">${esc(s.email)} · ${esc(fPhone(s.mobile))}</div><div class="mut">${s.lastLogin?'Last sign-in '+esc(fWhen(+s.lastLogin)):'Never signed in'}${s.approvedBy?' · approved by '+esc(s.approvedBy):''}</div></div>
+  <div class="tmr"><label class="f sm">Role<select data-role-set="${esc(s.id)}" ${lock?'disabled':''}>${roleOpts(s.role,lock)}</select></label><span class="badge ${s.status==='active'?'b-done':'b-miss'}">${s.status==='active'?'Active':'Disabled'}</span></div>
+  <div class="acts">${lock?'<span class="mut" style="font-size:12px">'+(self?'Your own account':'Super Admin only')+'</span>':`<button class="btn sm" type="button" data-ta="${s.status==='active'?'disable':'enable'}">${s.status==='active'?'Disable':'Enable'}</button><button class="btn sm" type="button" data-ta="reset">Reset password</button><button class="btn sm" type="button" data-ta="remove">Remove</button>`}</div></div>`}).join('')||`<div class="empty">${staff.some(s=>s.status!=='pending')?'No team members match.':'No team members yet. Approve a sign-up above.'}</div>`;
+ const count=id=>staff.filter(s=>s.role===id&&s.status!=='pending').length;
+ const canEditRole=r=>r.id!=='super'&&(isSuper||!r.perms.includes('manage_users'));
+ $('#tRoles').innerHTML=`<table class="rmx"><thead><tr><th scope="col">Permission</th>${roles.map(r=>`<th scope="col"><span>${esc(r.name)}</span><small>${count(r.id)} member${count(r.id)===1?'':'s'}</small>${canEditRole(r)?`<button type="button" class="linkbtn rdel" data-rdel="${esc(r.id)}" aria-label="Delete role ${esc(r.name)}">Delete</button>`:''}</th>`).join('')}</tr></thead><tbody>${Object.keys(PERM_SHORT).map(p=>`<tr><th scope="row"><b>${esc(PERM_SHORT[p])}</b><small>${esc((team.perms||{})[p]||'')}</small></th>${roles.map(r=>{const on=r.perms.includes(p),fixed=!canEditRole(r)||p==='view_dashboard'||(p==='manage_users'&&!isSuper);return `<td><input type="checkbox" data-rp="${esc(r.id)}" value="${p}" ${on?'checked':''} ${fixed?'disabled':''} aria-label="${esc(r.name)}: ${esc(PERM_SHORT[p])}"></td>`}).join('')}</tr>`).join('')}</tbody></table>`;
+}
+async function teamAct(action,p,okMsg,box){const m=box||$('#tMsg');m.textContent='Saving…';
+ try{const r=await db.admin(action,p);m.textContent=r&&r.error?r.error:(typeof okMsg==='function'?okMsg(r):okMsg);return r}catch(x){m.textContent=x?.message||'Something went wrong.';return null}}
+$('#tSearch').addEventListener('input',rTeam);$('#tRoleF').addEventListener('change',rTeam);
+$('#teamBlk').addEventListener('click',async e=>{const b=e.target.closest('[data-ta]');if(!b||!db)return;const id=b.closest('[data-st]').dataset.st,s=(team.staff||[]).find(x=>x.id===id);if(!s)return;const nm=sName2(s);
+ const a=b.dataset.ta;
+ if(a==='approve'){const role=$(`[data-role-for="${id}"]`).value;if(!role){$('#tMsg').textContent=`Choose a role for ${nm} first.`;$(`[data-role-for="${id}"]`).focus();return}
+  return teamAct('staffApprove',{id,role},`${nm} approved as ${roleName(role)}. They can sign in now.`)}
+ if(a==='reject'){if(!arm(b,'Click again to reject'))return;return teamAct('staffReject',{id},`Sign-up from ${nm} rejected.`)}
+ if(a==='disable'){if(!arm(b,'Click again to disable'))return;return teamAct('staffUpdate',{id,status:'disabled'},`${nm} is disabled and signed out.`)}
+ if(a==='enable')return teamAct('staffUpdate',{id,status:'active'},`${nm} can sign in again.`);
+ if(a==='remove'){if(!arm(b,'Click again to remove'))return;return teamAct('staffRemove',{id},`${nm} removed from the team.`)}
+ if(a==='reset'){if(!arm(b,'Click again to reset'))return;
+  const r=await teamAct('staffReset',{id},'');if(r&&r.temp){$('#tMsg').innerHTML=`Temporary password for ${esc(nm)}: <code class="tmp">${esc(r.temp)}</code> Share it privately: it is shown only once. They can change it under “My account”.`}}
+});
+$('#teamBlk').addEventListener('change',e=>{const sel=e.target.closest('[data-role-set]');if(sel&&db){const s=(team.staff||[]).find(x=>x.id===sel.dataset.roleSet);teamAct('staffUpdate',{id:sel.dataset.roleSet,role:sel.value},`${s?sName2(s):'Team member'} is now ${roleName(sel.value)}.`);sel.blur();return}
+ const cb=e.target.closest('[data-rp]');if(!cb||!db)return;const r=(team.roles||[]).find(x=>x.id===cb.dataset.rp);if(!r)return;
+ const perms=[...document.querySelectorAll(`#tRoles [data-rp="${r.id}"]`)].filter(x=>x.checked).map(x=>x.value);
+ teamAct('roleSave',{id:r.id,name:r.name,perms},`${r.name}: ${cb.checked?'can':'can no longer'} ${PERM_SHORT[cb.value].toLowerCase()}.`,$('#rMsg'));
+});
+$('#tRoles').addEventListener('click',async e=>{const b=e.target.closest('[data-rdel]');if(!b||!db)return;if(!arm(b,'Sure?'))return;teamAct('roleDelete',{id:b.dataset.rdel},'Role deleted.',$('#rMsg'))});
+$('#roleForm').addEventListener('submit',async e=>{e.preventDefault();if(!db)return;const name=$('#rName').value.trim();if(!name){$('#rMsg').textContent='Give the role a name.';return}
+ const r=await teamAct('roleSave',{name,perms:['view_dashboard']},`Role “${name}” added. Tick its permissions in the table.`,$('#rMsg'));if(r&&r.ok)$('#rName').value=''});
+$('#myPwForm').addEventListener('submit',async e=>{e.preventDefault();if(!db)return;const m=$('#myMsg'),o=$('#myOld').value,n=$('#myNew').value;
+ if(n!==$('#myNew2').value){m.textContent='The new passwords don\u2019t match.';return}
+ const r=await teamAct('myPassword',{old:o,password:n},'Password changed. Other devices were signed out.',m);if(r&&r.ok)e.target.reset()});
 /* ---------- Insta Help ---------- */
 const HCATS=['Booking','Joining a session','Certificates','Leadrat CRM','Other'];
 let hCat='';
@@ -752,6 +816,7 @@ function synced(){live(true,'Live · '+new Date().toLocaleTimeString('en-IN',{ho
  if(adminView&&isAdmin){$('#signOutBtn').classList.remove('hide');$('#signOutBtn').onclick=()=>user.signOut();
   $('.top .lockup span').textContent='Trainer Admin';
   adminOpen=true;$('#admin').classList.remove('hide');rAdmin();
+  db.onTeam(t=>{const k=JSON.stringify(t);if(k===teamKey)return;teamKey=k;team=t;rTeam()});
   db.collection('bookings').onSnapshot(snap=>{accounts=snap.docs.map(d=>{const x=d.data()||{};return{uid:d.id,profile:x.profile||null,items:x.items||{},certs:x.certs||{},tenant:x.tenant||null}});if(adminOpen)rAdmin()},()=>{});
  }
  if(uid&&!adminView)db.doc('bookings/'+uid).onSnapshot(snap=>{const x=snap.exists?snap.data()||{}:{};me={profile:x.profile||null,items:{...(x.items||{})},certs:{...(x.certs||{})},tenant:x.tenant||null};if(gotSessions)rAll();else{rBoard();rCertify();rCerts()}},()=>{});

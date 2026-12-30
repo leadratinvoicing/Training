@@ -21,7 +21,7 @@ window.claude = (function () {
   function saveSession(r) { pw = r.token; try { localStorage.setItem(SKEY, JSON.stringify({ token: r.token, exp: r.exp })); } catch (e) {} }
   function clearSession() { pw = null; try { localStorage.removeItem(SKEY); } catch (e) {} }
 
-  var L = { sessions: new Set(), seats: new Set(), config: new Set(), mine: new Set(), accounts: new Set(), docs: new Set() };
+  var L = { sessions: new Set(), seats: new Set(), config: new Set(), mine: new Set(), accounts: new Set(), docs: new Set(), team: new Set() };
   var META = { fromCache: false, hasPendingWrites: false };
   var sDoc = function (id, x) { return { id: id, exists: !!x, data: function () { return x ? JSON.parse(JSON.stringify(x)) : undefined; }, metadata: META }; };
   var sCol = function (a) { return { docs: a, size: a.length, empty: !a.length, docChanges: function () { return []; }, metadata: META }; };
@@ -34,6 +34,7 @@ window.claude = (function () {
     if (key === 'config') f(sDoc('settings', st.config));
     if (key === 'mine') f(sDoc(token, st.mine));
     if (key === 'docs') f(sCol((st.docs || []).map(function (d) { return sDoc(d.id, d); })));
+    if (key === 'team' && st.me) f({ me: st.me, staff: st.staff || null, roles: st.roles || null, perms: st.perms || null });
     if (key === 'accounts' && st.accounts) f(sCol(st.accounts.map(function (a) { return sDoc(a.uid, a); })));
   }
   async function refresh() {
@@ -87,7 +88,9 @@ window.claude = (function () {
     collection: function (path) { return { path: path, onSnapshot: function (next, err) { var k = keyOfCol(path); if (!k) { if (err) err({ code: 'invalid_argument', message: 'Unsupported' }); return function () {}; } return listen(k, next); }, doc: function (id) { return docRef(path + '/' + id); } }; },
     book: async function (p) { var r = await run('api_book', token, p); await refresh(); return r; },
     /* Trainer actions that aren't plain document writes (reschedule, add link, delete document). */
-    admin: async function (action, payload) { var r = await admin(action, payload); await refresh(); return r; },
+    admin: async function (action, payload) { var r = await admin(action, payload); if (r && r.token) saveSession(r); await refresh(); return r; },
+    /* Signed-in trainer / team member, and (with Manage users) the team list and roles. */
+    onTeam: function (next) { return listen('team', next); },
     /* Short-lived link for a training document. */
     openDoc: async function (id) { var r = await run('api_doc', id); if (!r || r.error) throw { code: 'not_found', message: (r && r.error) || 'Could not open this document.' }; return r.url; },
     /* Uploads a file in 2.5 MB pieces (each request stays under Vercel's 4.5 MB limit), then lists it. */

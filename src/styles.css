@@ -552,3 +552,50 @@ footer{margin-top:0}
 .hform textarea{font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);resize:vertical}
 .hform .acts{display:flex;gap:8px}
 .ag.hform{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+/* Leadrat team sign-in (login card) and sign-up (/team/signup) */
+.sub-row.auth-sm{min-height:34px;font-size:12px;border-width:1px;border-radius:8px}
+.sub-row.auth-sm input{border:0;min-height:32px;border-radius:0;box-shadow:none}
+.sub-row.auth-sm .sub-suffix{padding:0 10px;border-left-width:1px;font-size:11px}
+.auth-links{margin:2px 0 0;font-size:11px;color:var(--mut)}
+.auth-links a{color:var(--brand-d);font-weight:700}
+.auth-links .linkbtn{font-size:11px;min-height:28px;color:var(--mut);font-weight:600;text-decoration:underline}
+.team-card{text-align:left}
+.team-card h1,.team-card .team-sub{text-align:center}
+.team-sub{margin:-4px 0 6px;font-size:13px}
+.name2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.name2>div{display:grid;gap:6px;align-content:start}
+@media (max-width:420px){.name2{grid-template-columns:1fr;gap:0}}
+.team-card .pw-row .pw-toggle{display:grid;place-items:center;color:var(--mut);min-width:48px}
+.team-card .pw-row .pw-toggle svg{width:18px;height:18px}
+.auth-badge.ok{background:#e6f7f2;color:#178a6d}
+.team-done p{line-height:1.5}
+/* Admin: signed-in person, Team & roles */
+.who{display:grid;line-height:1.15;text-align:right;font-size:13px;margin-right:4px}
+.who small{font-size:11px;color:var(--mut);font-weight:600}
+.permnote{margin:12px 0 0;padding:10px 14px;border-radius:12px;background:var(--amber-bg);color:var(--amber);font-size:13px}
+.th4{font-size:15px;margin:18px 0 8px;display:flex;align-items:center;gap:8px}
+.th4 .cnt:not(:empty){font-size:12px;background:var(--brand);color:#06231e;border-radius:99px;padding:1px 8px}
+#tPend,#tStaff{display:grid;gap:8px}
+.brow.tm .f.sm{font-size:12px;gap:4px}
+.brow.tm select{min-height:36px;font-size:13px}
+.brow.tm.off{opacity:.65}
+.tmr{display:flex;align-items:end;gap:10px;flex-wrap:wrap}
+.tmr .badge{margin-bottom:6px}
+code.tmp{font-size:14px;background:var(--card);border:1.5px dashed var(--brand);border-radius:8px;padding:2px 8px;user-select:all;color:var(--ink)}
+.rmx-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px}
+.rmx{width:100%;border-collapse:collapse;font-size:13px;min-width:560px}
+.rmx th,.rmx td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:center;vertical-align:middle}
+.rmx tbody tr:last-child>*{border-bottom:0}
+.rmx thead th{background:var(--bg);font-size:12px}
+.rmx thead th span{display:block;font-weight:800}
+.rmx thead th small{display:block;color:var(--mut);font-weight:600}
+.rmx th[scope=row]{text-align:left;font-weight:400}
+.rmx th[scope=row] small{display:block;color:var(--mut);font-size:11px;max-width:300px}
+.rmx input[type=checkbox]{width:18px;height:18px;accent-color:var(--brand-d);cursor:pointer}
+.rmx input:disabled{cursor:not-allowed}
+.rmx .rdel{min-height:24px;font-size:11px;color:var(--red)}
+.myacct{display:grid;gap:10px}
+.myacct #myInfo{display:grid;gap:2px}
+#admin.np-manage_bookings #aReq form{display:none}
+/* Our own eye toggle replaces the browser's built-in password reveal button. */
+input[type=password]::-ms-reveal,input[type=password]::-ms-clear{display:none}

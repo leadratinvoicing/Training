@@ -9,7 +9,7 @@
  * so seats are re-checked and written atomically and can never be double-booked.
  */
 
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual, scryptSync, randomBytes } from 'node:crypto';
 import { parsePhoneNumberFromString } from 'libphonenumber-js/mobile';
 import { promises as dns } from 'node:dns';
 
@@ -53,21 +53,103 @@ function validTok(t) { return typeof t === 'string' && /^[A-Za-z0-9]{24}$/.test(
    ADMIN_SESSION_SECRET) signs every trainer out. */
 function sha(v) { return createHash('sha256').update(String(v)).digest(); }
 function safeEq(a, b) { return timingSafeEqual(sha(a), sha(b)); }
-function sessionKey() { const pw = process.env.ADMIN_PASSWORD; return pw ? sha('lr-admin|' + (process.env.ADMIN_SESSION_SECRET || '') + '|' + pw) : null; }
+function sessionKey() {
+  const pw = process.env.ADMIN_PASSWORD || '', sec = process.env.ADMIN_SESSION_SECRET || '';
+  return pw || sec ? sha('lr-admin|' + sec + '|' + pw) : null;
+}
 function sign(body) { return createHmac('sha256', sessionKey()).update(body).digest('base64url'); }
 function checkPassword(pw) { const real = process.env.ADMIN_PASSWORD; return !!pw && !!real && safeEq(pw, real); }
-function issueSession() {
+/** who: {r:'admin'} for the master password, {r:'staff', uid, v} for a Leadrat team account. */
+function issueSession(who) {
   const exp = Date.now() + SESSION_HOURS * 3600 * 1000;
-  const body = Buffer.from(JSON.stringify({ r: 'admin', exp })).toString('base64url');
+  const body = Buffer.from(JSON.stringify(Object.assign({ r: 'admin' }, who, { exp }))).toString('base64url');
   return { token: body + '.' + sign(body), exp };
 }
-function isAdmin(tok) {
-  if (!sessionKey() || typeof tok !== 'string' || tok.length > 400) return false;
-  const i = tok.indexOf('.'); if (i < 1) return false;
+/** The signed token's contents, or null if it is forged or expired. */
+function readToken(tok) {
+  if (!sessionKey() || typeof tok !== 'string' || tok.length > 400) return null;
+  const i = tok.indexOf('.'); if (i < 1) return null;
   const body = tok.slice(0, i), sig = tok.slice(i + 1);
-  if (!safeEq(sig, sign(body))) return false;
-  try { const p = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')); return p.r === 'admin' && +p.exp > Date.now(); } catch (e) { return false; }
+  if (!safeEq(sig, sign(body))) return null;
+  try { const p = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')); return (p.r === 'admin' || p.r === 'staff') && +p.exp > Date.now() ? p : null; } catch (e) { return null; }
 }
+
+/* ---------------- Leadrat team accounts, roles and permissions ----------------
+   Team members sign up with a @leadrat.com email. A new account stays 'pending' until someone with
+   the manage_users permission approves it and gives it a role (there is no email verification, so
+   approval is what proves the person is really on the team). Signing in with ADMIN_PASSWORD is the
+   built-in Super Admin, used to approve the first accounts.
+   A team member's role and status are looked up on every request, so a role change, disabling or
+   removal takes effect at once. Resetting a password signs that person out everywhere. */
+const STAFF_DOMAIN = 'leadrat.com';
+const PERMS = {
+  view_dashboard: 'Open the admin dashboard and see bookings, accounts and requests',
+  manage_sessions: 'Create, edit and delete training sessions',
+  manage_bookings: 'Edit, reschedule and cancel bookings; confirm or decline dedicated training requests',
+  manage_certificates: 'Issue and revoke certificates',
+  manage_content: 'Edit the academy link, training documents and Insta Help articles',
+  manage_users: 'Approve sign-ups, manage team members and edit roles',
+};
+const PERM_KEYS = Object.keys(PERMS);
+const SUPER_ROLE = 'super';
+const DEFAULT_ROLES = [
+  { id: SUPER_ROLE, name: 'Super Admin', perms: PERM_KEYS, builtin: true },
+  { id: 'trainer', name: 'Trainer', perms: ['view_dashboard', 'manage_sessions', 'manage_bookings', 'manage_certificates'] },
+  { id: 'content', name: 'Content Editor', perms: ['view_dashboard', 'manage_content'] },
+  { id: 'viewer', name: 'Viewer', perms: ['view_dashboard'] },
+];
+/* The permission each admin action needs. Actions not listed here are refused. */
+const ACTION_PERM = {
+  saveSession: 'manage_sessions', updateSession: 'manage_sessions', deleteSession: 'manage_sessions',
+  updateBooking: 'manage_bookings', releaseSeat: 'manage_bookings', reschedule: 'manage_bookings', confirmRequest: 'manage_bookings', declineRequest: 'manage_bookings',
+  upsertCert: 'manage_certificates',
+  setConfig: 'manage_content', docLink: 'manage_content', docChunk: 'manage_content', docFinish: 'manage_content', docDelete: 'manage_content', helpSave: 'manage_content', helpDelete: 'manage_content',
+  staffApprove: 'manage_users', staffReject: 'manage_users', staffUpdate: 'manage_users', staffRemove: 'manage_users', staffReset: 'manage_users', roleSave: 'manage_users', roleDelete: 'manage_users',
+  myPassword: 'view_dashboard',
+};
+function rolesOf(D) {
+  const saved = Array.isArray(D.settings.roles) ? D.settings.roles : DEFAULT_ROLES.slice(1);
+  // Super Admin is built in and always has every permission.
+  return [DEFAULT_ROLES[0], ...saved.filter((r) => r && r.id !== SUPER_ROLE).map((r) => ({ id: String(r.id), name: String(r.name), perms: PERM_KEYS.filter((k) => (r.perms || []).includes(k)) }))];
+}
+/** Who is signed in: the master-password Super Admin, an active team member, or null. */
+function principal(D, tok) {
+  const p = readToken(tok);
+  if (!p) return null;
+  if (p.r === 'admin') return { kind: 'super', uid: '', name: 'Super Admin (master password)', role: 'Super Admin', roleId: SUPER_ROLE, perms: PERM_KEYS.slice() };
+  const s = (D.staff || []).find((x) => x.id === p.uid);
+  if (!s || s.status !== 'active' || (+s.pwv || 0) !== (+p.v || 0)) return null;
+  const role = rolesOf(D).find((r) => r.id === s.role);
+  if (!role) return null;
+  return { kind: 'staff', uid: s.id, name: (s.first + ' ' + s.last).trim(), email: s.email, role: role.name, roleId: role.id, perms: role.perms.slice() };
+}
+const can = (me, perm) => !!me && me.perms.includes(perm);
+function staffOut(s) {
+  return { id: s.id, first: s.first, last: s.last, email: s.email, mobile: s.mobile, country: s.country || '', status: s.status, role: s.role || '', at: s.at, approvedAt: s.approvedAt || '', approvedBy: s.approvedBy || '', lastLogin: s.lastLogin || '' };
+}
+function hashPw(pw) { const salt = randomBytes(16).toString('hex'); return 's1$' + salt + '$' + scryptSync(String(pw), salt, 64).toString('hex'); }
+function checkPw(pw, stored) {
+  const [v, salt, h] = String(stored || '').split('$');
+  if (v !== 's1' || !salt || !h || h.length !== 128) { scryptSync('x', 'pad', 64); return false; }
+  return timingSafeEqual(scryptSync(String(pw || '').slice(0, 200), salt, 64), Buffer.from(h, 'hex'));
+}
+function pwProblem(pw) {
+  pw = String(pw || '');
+  if (pw.length < 8) return 'Use at least 8 characters for the password.';
+  if (pw.length > 64) return 'Use at most 64 characters for the password.';
+  if (!/[A-Za-z]/.test(pw) || !/\d/.test(pw)) return 'The password needs at least one letter and one number.';
+  return '';
+}
+const NAME_RE = /^\p{L}[\p{L}\p{M}' .-]{0,39}$/u;
+/** "priya.shah" or "priya.shah@leadrat.com" → "priya.shah@leadrat.com"; anything else → ''. */
+function staffEmail(v) {
+  v = String(v || '').trim().toLowerCase().slice(0, 120);
+  if (v.includes('@')) { if (!v.endsWith('@' + STAFF_DOMAIN)) return ''; v = v.slice(0, -(STAFF_DOMAIN.length + 1)); }
+  if (!/^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?$/.test(v) || v.includes('..')) return '';
+  return v + '@' + STAFF_DOMAIN;
+}
+/** A one-time password a manager hands over after a reset: 'Lr' + 10 random characters + a digit. */
+function tempPassword() { const a = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789', b = randomBytes(11); let t = 'Lr'; for (let k = 0; k < 10; k++) t += a[b[k] % a.length]; return t + (b[10] % 10); }
 const SESSION_EXPIRED = 'Your trainer session has expired. Please sign in again.';
 
 /* Brute-force protection: failed sign-ins are counted per client IP (stored hashed).
@@ -76,6 +158,17 @@ const LOGIN_MAX_FAILS = 5;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_LOCK_MS = 15 * 60 * 1000;
 function ipKey(ip) { return createHash('sha256').update('lr-ip|' + String(ip || 'unknown')).digest('hex').slice(0, 40); }
+/** Counts a failure for key (store.attempts); returns the lock time once it reaches max failures. */
+async function noteFail(att, key, max, windowMs, lockMs) {
+  const now = Date.now();
+  let rec = att ? (await att.get(key)) || null : null;
+  if (!rec || now - (+rec.first || 0) > windowMs || +rec.lockedUntil) rec = { fails: 0, first: now, lockedUntil: 0 };
+  rec.fails += 1;
+  if (rec.fails >= max) rec.lockedUntil = now + lockMs;
+  if (att) await att.set(key, rec);
+  return rec;
+}
+async function lockedUntil(att, key) { const rec = att ? (await att.get(key)) || null : null; return rec && +rec.lockedUntil > Date.now() ? +rec.lockedUntil : 0; }
 function lockMsg(until) { const m = Math.max(1, Math.ceil((until - Date.now()) / 60000)); return 'Too many attempts, try again in ' + m + ' minute' + (m === 1 ? '' : 's') + '.'; }
 function seatsOf(b) { return String(b.seats || '').split(',').map(Number).filter((n) => n > 0); }
 
@@ -303,7 +396,8 @@ export function createCore(store) {
       await store.transact(async (T) => { if (needsSchedule(T)) ensureSchedule(T); });
       D = await store.read();
     }
-    const admin = isAdmin(session);
+    const me = principal(D, session);
+    const admin = can(me, 'view_dashboard');
     const seats = [];
     D.bookings.forEach((b) => {
       if (b.status === 'cancelled') return;
@@ -320,6 +414,12 @@ export function createCore(store) {
       D.bookings.forEach((b) => { if (b.token) toks[b.token] = 1; });
       D.certificates.forEach((c) => { if (c.token) toks[c.token] = 1; });
       out.accounts = Object.keys(toks).map((t) => { const a = Object.assign({ uid: t }, account(D, t)); return withTenant(a, a.profile); });
+      out.me = me;
+      if (can(me, 'manage_users')) {
+        out.staff = (D.staff || []).map(staffOut).sort((a, b) => +b.at - +a.at);
+        out.roles = rolesOf(D);
+        out.perms = PERMS;
+      }
     }
     return out;
   }
@@ -333,13 +433,10 @@ export function createCore(store) {
     if (rec && +rec.lockedUntil > now) return { ok: false, locked: true, msg: lockMsg(+rec.lockedUntil), retryAt: +rec.lockedUntil };
     if (checkPassword(pw)) {
       if (att && rec) await att.del(key);
-      return Object.assign({ ok: true }, issueSession());
+      return Object.assign({ ok: true }, issueSession({ r: 'admin' }));
     }
     await new Promise((r) => setTimeout(r, LOGIN_DELAY_MS));
-    if (!rec || now - (+rec.first || 0) > LOGIN_WINDOW_MS || +rec.lockedUntil) rec = { fails: 0, first: now, lockedUntil: 0 };
-    rec.fails += 1;
-    if (rec.fails >= LOGIN_MAX_FAILS) rec.lockedUntil = now + LOGIN_LOCK_MS;
-    if (att) await att.set(key, rec);
+    rec = await noteFail(att, key, LOGIN_MAX_FAILS, LOGIN_WINDOW_MS, LOGIN_LOCK_MS);
     if (rec.lockedUntil) return { ok: false, locked: true, msg: lockMsg(rec.lockedUntil), retryAt: rec.lockedUntil };
     const left = LOGIN_MAX_FAILS - rec.fails;
     return { ok: false, msg: 'Wrong password. ' + left + ' attempt' + (left === 1 ? '' : 's') + ' left before a 15-minute lock.' };
@@ -347,7 +444,65 @@ export function createCore(store) {
 
   /** Is this trainer session token still valid? */
   async function api_session(session) {
-    return { ok: isAdmin(session) };
+    if (!readToken(session)) return { ok: false };
+    const me = principal(await store.read(), session);
+    return can(me, 'view_dashboard') ? { ok: true, me } : { ok: false };
+  }
+
+  /** Leadrat team sign-up. The account waits for approval. ip is set by api/rpc.js. */
+  async function api_staff_signup(form, ip) {
+    form = form || {};
+    const att = store.attempts || null, key = 'su' + ipKey(ip);
+    const until = await lockedUntil(att, key);
+    if (until) return { ok: false, msg: 'Too many sign-ups from this network. ' + lockMsg(until) };
+    const errs = {};
+    const first = String(form.first || '').trim().replace(/\s+/g, ' '), last = String(form.last || '').trim().replace(/\s+/g, ' ');
+    if (!NAME_RE.test(first)) errs.first = first ? 'Use letters only (spaces, hyphens and apostrophes are fine).' : 'Enter your first name.';
+    if (!NAME_RE.test(last)) errs.last = last ? 'Use letters only (spaces, hyphens and apostrophes are fine).' : 'Enter your last name.';
+    const email = staffEmail(form.email);
+    if (!email) errs.email = 'Use your @' + STAFF_DOMAIN + ' work email.';
+    const mobile = cleanMobile(form.mobile);
+    if (!mobile) errs.mobile = 'Enter a valid mobile number for the selected country.';
+    const pp = pwProblem(form.password);
+    if (pp) errs.password = pp;
+    if (Object.keys(errs).length) return { ok: false, errs };
+    const country = (parsePhoneNumberFromString(mobile) || {}).country || '';
+    const r = await store.transact(async (D) => {
+      D.staff = D.staff || [];
+      const dup = D.staff.find((x) => x.email === email);
+      if (dup) return { ok: false, errs: { email: dup.status === 'pending' ? 'This email already signed up and is waiting for approval.' : 'An account with this email already exists. Sign in instead.' } };
+      if (D.staff.some((x) => x.mobile === mobile)) return { ok: false, errs: { mobile: 'This mobile number is already used by another team account.' } };
+      if (D.staff.filter((x) => x.status === 'pending').length >= 200) return { ok: false, msg: 'Too many sign-ups are waiting for approval. Please ask a Leadrat admin.' };
+      D.staff.push({ id: rid('ST', 12), first, last, email, mobile, country, pw: hashPw(form.password), pwv: 0, status: 'pending', role: '', at: String(Date.now()) });
+      return { ok: true };
+    });
+    if (r.ok) await noteFail(att, key, 5, 3600 * 1000, 3600 * 1000); // at most 5 sign-ups an hour per network
+    return r.ok ? { ok: true, email } : r;
+  }
+
+  /** Leadrat team sign-in (email + password). Shares the IP lockout with the master-password sign-in. */
+  async function api_staff_login(email, pw, ip) {
+    if (!sessionKey()) throw new Error('Sign-in is not set up. Add ADMIN_PASSWORD in the Vercel project settings.');
+    const att = store.attempts || null, key = ipKey(ip);
+    const until = await lockedUntil(att, key);
+    if (until) return { ok: false, locked: true, msg: lockMsg(until), retryAt: until };
+    const em = staffEmail(email);
+    const D = await store.read();
+    const s = em ? (D.staff || []).find((x) => x.email === em) : null;
+    const good = checkPw(pw, s ? s.pw : '');
+    if (!s || !good) {
+      await new Promise((r) => setTimeout(r, LOGIN_DELAY_MS));
+      const rec = await noteFail(att, key, LOGIN_MAX_FAILS, LOGIN_WINDOW_MS, LOGIN_LOCK_MS);
+      if (rec.lockedUntil) return { ok: false, locked: true, msg: lockMsg(rec.lockedUntil), retryAt: rec.lockedUntil };
+      const left = LOGIN_MAX_FAILS - rec.fails;
+      return { ok: false, msg: 'Wrong email or password. ' + left + ' attempt' + (left === 1 ? '' : 's') + ' left before a 15-minute lock.' };
+    }
+    if (att) await att.del(key);
+    if (s.status === 'pending') return { ok: false, msg: 'Your account is waiting for approval by a Leadrat admin.' };
+    if (s.status !== 'active') return { ok: false, msg: 'Your account is disabled. Please contact a Leadrat admin.' };
+    if (!rolesOf(D).some((r) => r.id === s.role && r.perms.includes('view_dashboard'))) return { ok: false, msg: 'Your role does not include dashboard access. Please contact a Leadrat admin.' };
+    await store.transact(async (T) => { const x = (T.staff || []).find((y) => y.id === s.id); if (x) x.lastLogin = String(Date.now()); });
+    return Object.assign({ ok: true }, issueSession({ r: 'staff', uid: s.id, v: +s.pwv || 0 }));
   }
 
   /** Books seats atomically: seats are re-checked inside the lock. */
@@ -422,7 +577,12 @@ export function createCore(store) {
 
   /** Trainer actions (signed-in trainer session required). */
   async function api_admin(session, action, p) {
-    if (!isAdmin(session)) return { error: SESSION_EXPIRED, code: 'session' };
+    if (!readToken(session)) return { error: SESSION_EXPIRED, code: 'session' };
+    const me = principal(await store.read(), session);
+    if (!can(me, 'view_dashboard')) return { error: SESSION_EXPIRED, code: 'session' };
+    const need = ACTION_PERM[action];
+    if (!need) return { error: 'Unknown action.' };
+    if (!can(me, need)) return { error: 'Your role (' + me.role + ') does not allow this. Ask a Leadrat admin with "Manage users" to change your role.', code: 'perm' };
     p = p || {};
     if (action === 'docChunk' || action === 'docFinish' || action === 'docDelete') return docAction(action, p);
     return store.transact(async (D) => {
@@ -535,6 +695,74 @@ export function createCore(store) {
           if (row) Object.assign(row, o); else D.certificates.push(o);
           break;
         }
+        case 'staffApprove': case 'staffUpdate': case 'staffReject': case 'staffRemove': case 'staffReset': {
+          D.staff = D.staff || [];
+          const s = find(D.staff, 'id', p.id);
+          if (!s) return { error: 'This team member was removed.' };
+          if (me.uid && s.id === me.uid) return { error: "You can't change your own account here. Ask another admin." };
+          const isSuper = me.roleId === SUPER_ROLE;
+          if (s.role === SUPER_ROLE && !isSuper) return { error: "Only a Super Admin can change a Super Admin's account." };
+          if (action === 'staffReject') { if (s.status !== 'pending') return { error: 'Only pending sign-ups can be rejected.' }; D.staff = D.staff.filter((x) => x !== s); break; }
+          if (action === 'staffRemove') { D.staff = D.staff.filter((x) => x !== s); break; }
+          if (action === 'staffReset') {
+            if (s.status === 'pending') return { error: 'Approve the account first.' };
+            const temp = tempPassword();
+            s.pw = hashPw(temp); s.pwv = (+s.pwv || 0) + 1;
+            return { ok: true, temp };
+          }
+          const roles = rolesOf(D);
+          if (p.role !== undefined || action === 'staffApprove') {
+            const role = roles.find((r) => r.id === String(p.role || ''));
+            if (!role) return { error: 'Pick a role.' };
+            if (role.id === SUPER_ROLE && !isSuper) return { error: 'Only a Super Admin can give the Super Admin role.' };
+            s.role = role.id;
+          }
+          if (action === 'staffApprove') {
+            if (s.status !== 'pending') return { error: 'This account is already approved.' };
+            s.status = 'active'; s.approvedAt = String(Date.now()); s.approvedBy = me.name;
+          } else if (p.status !== undefined) {
+            if (s.status === 'pending') return { error: 'Approve the account first.' };
+            if (!['active', 'disabled'].includes(p.status)) return { error: 'Unknown status.' };
+            s.status = p.status;
+          }
+          break;
+        }
+        case 'roleSave': {
+          const roles = rolesOf(D).slice(1), id = String(p.id || '');
+          if (id === SUPER_ROLE) return { error: 'Super Admin always has every permission.' };
+          const name = String(p.name || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+          if (name.length < 2) return { error: 'Give the role a name.' };
+          if (rolesOf(D).some((r) => r.id !== id && r.name.toLowerCase() === name.toLowerCase())) return { error: 'A role with this name already exists.' };
+          // Every role can at least open the dashboard; otherwise its members couldn't sign in.
+          const perms = PERM_KEYS.filter((k) => k === 'view_dashboard' || (Array.isArray(p.perms) && p.perms.includes(k)));
+          if (perms.includes('manage_users') && me.roleId !== SUPER_ROLE) return { error: 'Only a Super Admin can give a role the "Manage users" permission.' };
+          const row = roles.find((r) => r.id === id);
+          if (id && !row) return { error: 'This role was removed.' };
+          if (row && row.perms.includes('manage_users') && me.roleId !== SUPER_ROLE) return { error: 'Only a Super Admin can edit a role that has "Manage users".' };
+          if (row) Object.assign(row, { name, perms }); else { if (roles.length >= 30) return { error: 'You can have at most 30 roles.' }; roles.push({ id: rid('r', 8).toLowerCase(), name, perms }); }
+          D.settings.roles = roles;
+          break;
+        }
+        case 'roleDelete': {
+          const id = String(p.id || '');
+          if (id === SUPER_ROLE) return { error: "Super Admin is built in and can't be deleted." };
+          const n = (D.staff || []).filter((x) => x.role === id).length;
+          if (n) return { error: 'Move the ' + n + ' team member' + (n === 1 ? '' : 's') + ' with this role to another role first.' };
+          const row = rolesOf(D).find((r) => r.id === id);
+          if (row && row.perms.includes('manage_users') && me.roleId !== SUPER_ROLE) return { error: 'Only a Super Admin can delete a role that has "Manage users".' };
+          D.settings.roles = rolesOf(D).slice(1).filter((r) => r.id !== id);
+          break;
+        }
+        case 'myPassword': {
+          if (!me.uid) return { error: 'The master password is set in the Vercel project settings (ADMIN_PASSWORD).' };
+          const s = find(D.staff || [], 'id', me.uid);
+          if (!s || !checkPw(p.old, s.pw)) return { error: 'Your current password is wrong.' };
+          const pp = pwProblem(p.password);
+          if (pp) return { error: pp };
+          s.pw = hashPw(p.password); s.pwv = (+s.pwv || 0) + 1;
+          // The old session ends; hand back a fresh one so this device stays signed in.
+          return Object.assign({ ok: true }, issueSession({ r: 'staff', uid: s.id, v: s.pwv }));
+        }
         default: return { error: 'Unknown action.' };
       }
       return { ok: true };
@@ -594,5 +822,5 @@ export function createCore(store) {
     return msg ? { ok: false, msg } : { ok: true };
   }
 
-  return { api_state, api_login, api_session, api_book, api_admin, api_doc, api_email };
+  return { api_state, api_login, api_session, api_staff_signup, api_staff_login, api_book, api_admin, api_doc, api_email };
 }

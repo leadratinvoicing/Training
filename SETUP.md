@@ -69,6 +69,14 @@ How sign-in is protected:
 - After 5 wrong passwords within 15 minutes, that IP address is locked out for 15 minutes ("Too many attempts, try again in N minutes"). Failed attempts are kept in the Firestore collection `loginAttempts` (IP addresses are stored hashed). A successful sign-in clears them.
 - Every trainer action is checked on the server against the session token.
 
+## Leadrat team accounts, roles and permissions
+
+- Team members sign up at `/team/signup`. They give a first and last name, a `@leadrat.com` work email (the domain is fixed), a mobile number and a password. The mobile number is checked against each country's numbering plan, plus India's TRAI rule (10 digits, starting with 6–9).
+- New accounts stay **pending** until someone with the **Manage users** permission approves them under **Team & roles** on `/admin` and gives them a role. The master password (`ADMIN_PASSWORD`) signs in as the built-in **Super Admin**; use it to approve the first accounts.
+- Roles: Super Admin (everything, built in), Trainer, Content Editor and Viewer. You can add custom roles and tick their permissions: View dashboard, Manage sessions, Manage bookings, Manage certificates, Manage content, Manage users. Only a Super Admin can grant **Manage users** or the Super Admin role.
+- The server checks every action against the person's current role. Disabling, removing or changing a role takes effect at once. **Reset password** shows a one-time temporary password; members change it under **My account**.
+- Accounts are stored in the Firestore collection `staff`, with passwords hashed using scrypt. Roles are stored in `settings/config`. Team sign-ins share the 5-tries lockout; sign-ups are limited to 5 an hour per network.
+
 ## Local development
 
 ```

@@ -1,6 +1,6 @@
 import { getCore } from './_lib/store.js';
 
-const FNS = ['api_state', 'api_login', 'api_session', 'api_book', 'api_admin', 'api_doc', 'api_email'];
+const FNS = ['api_state', 'api_login', 'api_session', 'api_staff_signup', 'api_staff_login', 'api_book', 'api_admin', 'api_doc', 'api_email'];
 
 /** Client IP as Vercel reports it (first x-forwarded-for entry). */
 function clientIp(req) {
@@ -8,7 +8,7 @@ function clientIp(req) {
   return xf || String(req.headers?.['x-real-ip'] || '') || req.socket?.remoteAddress || 'unknown';
 }
 
-// POST {"fn": "api_state" | "api_login" | "api_session" | "api_book" | "api_admin" | "api_doc" | "api_email", "args": [...]}
+// POST {"fn": "api_state" | "api_login" | "api_session" | "api_staff_signup" | "api_staff_login" | "api_book" | "api_admin" | "api_doc" | "api_email", "args": [...]}
 // → {"ok": true, "result": ...} or {"ok": false, "error": "..."}
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -20,8 +20,9 @@ export default async function handler(req, res) {
     body = body || {};
     if (!FNS.includes(body.fn)) throw new Error('Unknown function');
     let args = Array.isArray(body.args) ? body.args : [];
-    // The login rate limit keys on the request's IP, set here so the browser can't choose it.
-    if (body.fn === 'api_login') args = [args[0], clientIp(req)];
+    // Sign-in and sign-up rate limits key on the request's IP, set here so the browser can't choose it.
+    if (body.fn === 'api_login' || body.fn === 'api_staff_signup') args = [args[0], clientIp(req)];
+    if (body.fn === 'api_staff_login') args = [args[0], args[1], clientIp(req)];
     const core = getCore();
     const result = await core[body.fn](...args);
     res.status(200).json({ ok: true, result });

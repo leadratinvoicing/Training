@@ -3,6 +3,7 @@
   <div class="tr">
     <span class="live" id="live"><b></b><span>Connecting…</span></span>
     <button class="btn hide" id="adminBtn" aria-pressed="false">Trainer admin</button>
+    <span class="who hide" id="whoAmI"></span>
     <button class="btn hide" id="signOutBtn">Sign out</button>
   </div>
 </div></div>
@@ -108,9 +109,42 @@
 <section id="admin" class="hide" aria-labelledby="adminH">
   <div class="wrap">
     <h2 id="adminH">Trainer admin dashboard</h2>
-    <p class="mut" style="margin:6px 0 0">Visible only to signed-in trainers. Every change updates client dashboards instantly.</p>
+    <p class="mut" style="margin:6px 0 0">Visible only to signed-in Leadrat team members. Every change updates client dashboards instantly.</p>
+    <p class="permnote hide" id="permNote"></p>
     <div class="stat" id="stats"></div>
 
+    <div data-staff class="hide">
+    <h3>My account</h3>
+    <div class="myacct"><div id="myInfo"></div>
+      <form id="myPwForm" class="ag" autocomplete="off">
+        <label class="f">Current password<input type="password" id="myOld" autocomplete="current-password" maxlength="64"></label>
+        <label class="f">New password<input type="password" id="myNew" autocomplete="new-password" maxlength="64" placeholder="8+ characters, letter + number"></label>
+        <label class="f">Confirm new password<input type="password" id="myNew2" autocomplete="new-password" maxlength="64"></label>
+        <button class="btn pri" type="submit">Change password</button>
+      </form></div>
+    <p class="amsg" id="myMsg" role="status"></p>
+    </div>
+
+    <div data-perm="manage_users" class="hide" id="teamBlk">
+    <h3>Team &amp; roles</h3>
+    <p class="mut" style="margin:-4px 0 12px;font-size:14px">Leadrat team members sign up at <a href="/team/signup" target="_blank" rel="noopener">/team/signup</a> with their @leadrat.com email and mobile number. Approve them here and give each a role; changes apply at once.</p>
+    <h4 class="th4">Pending sign-ups <span class="cnt" id="tPendN"></span></h4>
+    <div id="tPend"></div>
+    <h4 class="th4">Team members <span class="cnt" id="tStaffN"></span></h4>
+    <div class="tools"><input id="tSearch" type="search" placeholder="Search name, email, mobile…" aria-label="Search team members"><select id="tRoleF" aria-label="Filter by role"><option value="">All roles</option></select></div>
+    <div id="tStaff"></div>
+    <p class="amsg" id="tMsg" role="status" aria-live="polite"></p>
+    <h4 class="th4">Roles &amp; permissions</h4>
+    <p class="mut" style="margin:-4px 0 10px;font-size:13px">Tick a box to give that role the permission (saved at once). Super Admin always has everything.</p>
+    <div class="rmx-wrap" id="tRoles"></div>
+    <form id="roleForm" class="ag" style="grid-template-columns:minmax(0,1fr) auto;margin-top:12px">
+      <label class="f">New role<input id="rName" maxlength="40" placeholder="e.g. Support desk"></label>
+      <button class="btn pri" type="submit">Add role</button>
+    </form>
+    <p class="amsg" id="rMsg" role="status"></p>
+    </div>
+
+    <div data-perm="manage_content">
     <h3>Academy certification link</h3>
     <form id="setForm" class="ag" style="grid-template-columns:minmax(0,1fr) auto">
       <label class="f">Leadrat Academy Certification Program URL<input type="url" id="acUrl" placeholder="https://…" required></label>
@@ -141,6 +175,7 @@
     </form>
     <p class="amsg" id="hMsg" role="status"></p>
     <div id="aHelp"></div>
+    </div>
 
     <h3>Dedicated training requests</h3>
     <p class="mut" style="margin:-4px 0 12px;font-size:14px">Private sessions clients asked for (minimum 5 admins or 10 users). Confirm a date and time, or decline.</p>
@@ -152,6 +187,7 @@
     <div id="accounts"></div>
     <p class="amsg" id="bMsg" role="status"></p>
 
+    <div data-perm="manage_sessions">
     <h3>Create training sessions</h3>
     <form id="cForm" class="ag">
       <label class="f">Training<select id="cTrack"></select></label>
@@ -166,6 +202,7 @@
       <button class="btn pri" type="submit">Create session</button>
     </form>
     <p class="amsg" id="cMsg" role="status"></p>
+    </div>
 
     <h3>Sessions &amp; seat map</h3>
     <div class="tools"><label class="f" style="flex:0 1 220px">Show<select id="sRange"><option value="7">Next 7 days</option><option value="30">Next 30 days</option><option value="all">All upcoming</option><option value="past">Past sessions</option></select></label><label class="f" style="flex:0 1 260px">Training<select id="sTrack"><option value="">All trainings</option></select></label></div>

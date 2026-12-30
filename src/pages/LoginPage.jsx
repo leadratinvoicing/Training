@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import AuthShell from '../components/AuthShell.jsx';
 import StorageBanner from '../components/StorageBanner.jsx';
+import EyeButton from '../components/EyeButton.jsx';
 import { api } from '../api.js';
 import { getSession, saveSession, safeNext } from '../session.js';
+import { STAFF_DOMAIN, emailLocal, localProblem } from '../staff.js';
 
 export default function LoginPage() {
   const next = safeNext(new URLSearchParams(location.search).get('next'));
+  // 'team': Leadrat team email + password. 'master': the master admin password (ADMIN_PASSWORD).
+  const [mode, setMode] = useState('team');
+  const [local, setLocal] = useState('');
   const [pw, setPw] = useState('');
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -29,14 +34,18 @@ export default function LoginPage() {
 
   const locked = lockedUntil > now;
   const mins = Math.max(1, Math.ceil((lockedUntil - now) / 60000));
+  const team = mode === 'team';
+
+  function switchMode() { setMode(team ? 'master' : 'team'); setPw(''); setErr(''); }
 
   async function onSubmit(e) {
     e.preventDefault();
     if (busy || locked || !pw) return;
+    if (team) { const p = localProblem(local); if (p) { setErr(p); return; } }
     setBusy(true);
     setErr('');
     try {
-      const r = await api('api_login', pw);
+      const r = team ? await api('api_staff_login', local + '@' + STAFF_DOMAIN, pw) : await api('api_login', pw);
       if (r && r.ok && r.token) {
         saveSession(r);
         location.replace(next);
@@ -48,7 +57,7 @@ export default function LoginPage() {
       input.current?.focus();
     } catch (x) {
       const m = x && x.message;
-      setErr(m && /password is not set up|Storage not connected/.test(m) ? m : 'Could not reach the server. Try again.');
+      setErr(m && /not set up|Storage not connected/.test(m) ? m : 'Could not reach the server. Try again.');
     } finally {
       setBusy(false);
     }
@@ -65,9 +74,21 @@ export default function LoginPage() {
 
         <a className="btn pri auth-client" href="/book/start">Continue for Booking</a>
 
-        {/* Trainer sign-in: kept small, below the booking button. */}
-        <div className="auth-or" aria-hidden="true"><span>Trainer admin</span></div>
-        <label className="f auth-sm-label" htmlFor="pw">Admin password</label>
+        {/* Team / trainer sign-in: kept small, below the booking button. */}
+        <div className="auth-or" aria-hidden="true"><span>{team ? 'Leadrat team' : 'Master admin'}</span></div>
+
+        {team && (
+          <>
+            <label className="f auth-sm-label" htmlFor="lem">Work email</label>
+            <div className="sub-row auth-sm">
+              <input id="lem" value={local} onChange={(e) => { setLocal(emailLocal(e.target.value).slice(0, 64)); setErr(''); }} placeholder="firstname.lastname"
+                autoComplete="username" autoCapitalize="none" spellCheck="false" disabled={busy || locked} />
+              <span className="sub-suffix" aria-hidden="true">@{STAFF_DOMAIN}</span>
+            </div>
+          </>
+        )}
+
+        <label className="f auth-sm-label" htmlFor="pw">{team ? 'Password' : 'Admin password'}</label>
         <div className="pw-row auth-sm">
           <input
             id="pw"
@@ -81,20 +102,19 @@ export default function LoginPage() {
             aria-describedby="pwErr"
             required
           />
-          <button type="button" className="pw-toggle" onClick={() => setShow((v) => !v)} aria-pressed={show} aria-label={show ? 'Hide password' : 'Show password'}>
-            {show ? (
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" /><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" /><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" /><path d="M1 1l22 22" /></svg>
-            ) : (
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" /></svg>
-            )}
-          </button>
+          <EyeButton show={show} onClick={() => setShow((v) => !v)} />
         </div>
 
         <p className="err auth-sm-err" id="pwErr" role="alert">{locked ? `Too many attempts, try again in ${mins} minute${mins === 1 ? '' : 's'}.` : err}</p>
 
-        <button className="btn auth-submit auth-sm-btn" type="submit" disabled={busy || locked || !pw}>
+        <button className="btn auth-submit auth-sm-btn" type="submit" disabled={busy || locked || !pw || (team && !local)}>
           {busy ? 'Signing in…' : 'Sign in'}
         </button>
+
+        <p className="auth-links">
+          {team && <><a href="/team/signup">Create team account</a><span aria-hidden="true"> · </span></>}
+          <button type="button" className="linkbtn" onClick={switchMode}>{team ? 'Use master admin password' : 'Sign in with team email'}</button>
+        </p>
       </form>
     </AuthShell>
   );
