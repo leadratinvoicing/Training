@@ -72,9 +72,9 @@ How sign-in is protected:
 ## Leadrat team accounts, roles and permissions
 
 - Team members sign up at `/team/signup`. They give a first and last name, a `@leadrat.com` work email (the domain is fixed), a mobile number and a password. The mobile number is checked against each country's numbering plan, plus India's TRAI rule (10 digits, starting with 6–9).
-- New accounts are approved as soon as they sign up and can sign in right away, but have no role yet: they see only "My account" until a role is assigned. Someone with the **Manage users** permission assigns a role under **Team & roles** on `/admin` ("Approved, waiting for a role"). The master password (`ADMIN_PASSWORD`) signs in as the built-in **Super Admin**; use it to assign the first roles.
+- New accounts are approved and signed in straight away with the **Trainer** role. Someone with the **Manage users** permission can change a person's role under **Team & roles** on `/admin`. The master password (`ADMIN_PASSWORD`) signs in as the built-in **Super Admin**.
 - Roles: Super Admin (everything, built in), Trainer, Content Editor and Viewer. You can add custom roles and tick their permissions: View dashboard, Manage sessions, Manage bookings, Manage certificates, Manage content, Manage users. Only a Super Admin can grant **Manage users** or the Super Admin role.
-- The server checks every action against the person's current role. Disabling, removing or changing a role takes effect at once. **Reset password** shows a one-time temporary password; members change it under **My account**.
+- The server checks every action against the person's current role. Disabling, removing or changing a role takes effect at once. **Reset password** shows a one-time temporary password.
 - Accounts are stored in the Firestore collection `staff`, with passwords hashed using scrypt. Roles are stored in `settings/config`. Team sign-ins share the 5-tries lockout; sign-ups are limited to 5 an hour per network.
 
 ## Local development

@@ -3,6 +3,7 @@ import AuthShell from '../components/AuthShell.jsx';
 import PhoneField, { usePhone } from '../components/PhoneField.jsx';
 import EyeButton from '../components/EyeButton.jsx';
 import { api } from '../api.js';
+import { saveSession } from '../session.js';
 import { STAFF_DOMAIN, emailLocal, localProblem } from '../staff.js';
 
 const NAME_RE = /^\p{L}[\p{L}\p{M}' .-]{0,39}$/u;
@@ -19,7 +20,7 @@ function pwProblem(pw) {
 }
 
 
-/** "/team/signup": Leadrat team members create an account. A Leadrat admin approves it and assigns a role. */
+/** "/team/signup": Leadrat team members create an account and go straight to the dashboard as a Trainer. */
 export default function TeamSignupPage() {
   const [first, setFirst] = useState('');
   const [last, setLast] = useState('');
@@ -54,6 +55,7 @@ export default function TeamSignupPage() {
     setBusy(true);
     try {
       const r = await api('api_staff_signup', { first: f, last: l, email: local + '@' + STAFF_DOMAIN, mobile: ph.number, password: pw });
+      if (r && r.ok && r.token) { saveSession(r); location.replace('/admin'); return; }
       if (r && r.ok) { setDone(r.email); return; }
       const ex = (r && r.errs) || {};
       setErrs({ first: ex.first, last: ex.last, email: ex.email, pw: ex.password });
@@ -72,7 +74,7 @@ export default function TeamSignupPage() {
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
           </div>
           <h1>Account approved</h1>
-          <p className="mut">Your account <b>{done}</b> is ready. You can sign in now with your email and password. A Leadrat admin will assign your role, which unlocks the dashboard tools.</p>
+          <p className="mut">Your account <b>{done}</b> is ready. Sign in with your email and password.</p>
           <a className="btn pri auth-client" href="/">Sign in</a>
         </section>
       </AuthShell>
@@ -86,7 +88,7 @@ export default function TeamSignupPage() {
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.9-3.4 3.5-5.2 6.5-5.2s5.6 1.8 6.5 5.2" /><path d="M19 8v6M16 11h6" /></svg>
         </div>
         <h1>Create team account</h1>
-        <p className="mut team-sub">For the Leadrat internal team. A Leadrat admin assigns your role after sign-up.</p>
+        <p className="mut team-sub">For the Leadrat internal team.</p>
 
         <div className="name2">
           <div>

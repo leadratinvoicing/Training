@@ -113,23 +113,9 @@
     <p class="permnote hide" id="permNote"></p>
     <div class="stat" id="stats" data-perm="view_dashboard"></div>
 
-    <div data-staff class="hide">
-    <h3>My account</h3>
-    <div class="myacct"><div id="myInfo"></div>
-      <form id="myPwForm" class="ag" autocomplete="off">
-        <label class="f">Current password<input type="password" id="myOld" autocomplete="current-password" maxlength="64"></label>
-        <label class="f">New password<input type="password" id="myNew" autocomplete="new-password" maxlength="64" placeholder="8+ characters, letter + number"></label>
-        <label class="f">Confirm new password<input type="password" id="myNew2" autocomplete="new-password" maxlength="64"></label>
-        <button class="btn pri" type="submit">Change password</button>
-      </form></div>
-    <p class="amsg" id="myMsg" role="status"></p>
-    </div>
-
     <div data-perm="manage_users" class="hide" id="teamBlk">
     <h3>Team &amp; roles</h3>
-    <p class="mut" style="margin:-4px 0 12px;font-size:14px">Leadrat team members sign up at <a href="/team/signup" target="_blank" rel="noopener">/team/signup</a> with their @leadrat.com email and mobile number. New accounts are approved at once; assign each a role here to give dashboard access. Changes apply at once.</p>
-    <h4 class="th4">Approved, waiting for a role <span class="cnt" id="tPendN"></span></h4>
-    <div id="tPend"></div>
+    <p class="mut" style="margin:-4px 0 12px;font-size:14px">Leadrat team members sign up at <a href="/team/signup" target="_blank" rel="noopener">/team/signup</a> with their @leadrat.com email and mobile number. New accounts are approved and start as <b>Trainer</b>; change a role here any time. Changes apply at once.</p>
     <h4 class="th4">Team members <span class="cnt" id="tStaffN"></span></h4>
     <div class="tools"><input id="tSearch" type="search" placeholder="Search name, email, mobile…" aria-label="Search team members"><select id="tRoleF" aria-label="Filter by role"><option value="">All roles</option></select></div>
     <div id="tStaff"></div>

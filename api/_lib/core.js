@@ -75,8 +75,8 @@ function readToken(tok) {
 }
 
 /* ---------------- Leadrat team accounts, roles and permissions ----------------
-   Team members sign up with a @leadrat.com email. The account is approved at once and can sign in,
-   but has no role (no permissions) until someone with the manage_users permission assigns one.
+   Team members sign up with a @leadrat.com email. The account is approved at once, signed in, and
+   gets the Trainer role by default. Someone with the manage_users permission can change it later.
    Signing in with ADMIN_PASSWORD is the built-in Super Admin, used to assign the first roles.
    (Accounts saved as 'pending' by an earlier version are treated the same: approved, no role yet.)
    A team member's role and status are looked up on every request, so a role change, disabling or
@@ -92,6 +92,7 @@ const PERMS = {
 };
 const PERM_KEYS = Object.keys(PERMS);
 const SUPER_ROLE = 'super';
+const DEFAULT_ROLE = 'trainer'; // every new sign-up starts as a Trainer
 const DEFAULT_ROLES = [
   { id: SUPER_ROLE, name: 'Super Admin', perms: PERM_KEYS, builtin: true },
   { id: 'trainer', name: 'Trainer', perms: ['view_dashboard', 'manage_sessions', 'manage_bookings', 'manage_certificates'] },
@@ -119,7 +120,8 @@ function principal(D, tok) {
   if (p.r === 'admin') return { kind: 'super', uid: '', name: 'Super Admin (master password)', role: 'Super Admin', roleId: SUPER_ROLE, perms: PERM_KEYS.slice() };
   const s = (D.staff || []).find((x) => x.id === p.uid);
   if (!s || s.status === 'disabled' || (+s.pwv || 0) !== (+p.v || 0)) return null;
-  const role = rolesOf(D).find((r) => r.id === s.role);
+  const roles = rolesOf(D);
+  const role = roles.find((r) => r.id === (s.role || DEFAULT_ROLE)) || roles.find((r) => r.id === DEFAULT_ROLE);
   const base = { kind: 'staff', uid: s.id, name: (s.first + ' ' + s.last).trim(), email: s.email };
   // Signed in, but no role yet: no permissions until an admin assigns one.
   if (!role) return Object.assign(base, { role: 'No role yet', roleId: '', perms: [] });
@@ -127,7 +129,7 @@ function principal(D, tok) {
 }
 const can = (me, perm) => !!me && me.perms.includes(perm);
 function staffOut(s) {
-  return { id: s.id, first: s.first, last: s.last, email: s.email, mobile: s.mobile, country: s.country || '', status: s.status, role: s.role || '', at: s.at, approvedAt: s.approvedAt || '', approvedBy: s.approvedBy || '', lastLogin: s.lastLogin || '' };
+  return { id: s.id, first: s.first, last: s.last, email: s.email, mobile: s.mobile, country: s.country || '', status: s.status, role: s.role || DEFAULT_ROLE, at: s.at, approvedAt: s.approvedAt || '', approvedBy: s.approvedBy || '', lastLogin: s.lastLogin || '' };
 }
 function hashPw(pw) { const salt = randomBytes(16).toString('hex'); return 's1$' + salt + '$' + scryptSync(String(pw), salt, 64).toString('hex'); }
 function checkPw(pw, stored) {
@@ -472,14 +474,15 @@ export function createCore(store) {
     const r = await store.transact(async (D) => {
       D.staff = D.staff || [];
       const dup = D.staff.find((x) => x.email === email);
-      if (dup) return { ok: false, errs: { email: !dup.role ? 'This email already has an account and is waiting for a role.' : 'An account with this email already exists. Sign in instead.' } };
+      if (dup) return { ok: false, errs: { email: 'An account with this email already exists. Sign in instead.' } };
       if (D.staff.some((x) => x.mobile === mobile)) return { ok: false, errs: { mobile: 'This mobile number is already used by another team account.' } };
       if (D.staff.filter((x) => !x.role).length >= 200) return { ok: false, msg: 'Too many accounts are waiting for a role. Please ask a Leadrat admin.' };
-      D.staff.push({ id: rid('ST', 12), first, last, email, mobile, country, pw: hashPw(form.password), pwv: 0, status: 'active', role: '', at: String(Date.now()) });
-      return { ok: true };
+      D.staff.push({ id: rid('ST', 12), first, last, email, mobile, country, pw: hashPw(form.password), pwv: 0, status: 'active', role: DEFAULT_ROLE, at: String(Date.now()) });
+      return { ok: true, id: D.staff[D.staff.length - 1].id };
     });
     if (r.ok) await noteFail(att, key, 5, 3600 * 1000, 3600 * 1000); // at most 5 sign-ups an hour per network
-    return r.ok ? { ok: true, email } : r;
+    // Signed in straight away.
+    return r.ok ? Object.assign({ ok: true, email }, issueSession({ r: 'staff', uid: r.id, v: 0 })) : r;
   }
 
   /** Leadrat team sign-in (email + password). Shares the IP lockout with the master-password sign-in. */
@@ -745,6 +748,7 @@ export function createCore(store) {
         case 'roleDelete': {
           const id = String(p.id || '');
           if (id === SUPER_ROLE) return { error: "Super Admin is built in and can't be deleted." };
+          if (id === DEFAULT_ROLE) return { error: "Trainer is the default role for new sign-ups and can't be deleted." };
           const n = (D.staff || []).filter((x) => x.role === id).length;
           if (n) return { error: 'Move the ' + n + ' team member' + (n === 1 ? '' : 's') + ' with this role to another role first.' };
           const row = rolesOf(D).find((r) => r.id === id);
