@@ -75,10 +75,10 @@ function readToken(tok) {
 }
 
 /* ---------------- Leadrat team accounts, roles and permissions ----------------
-   Team members sign up with a @leadrat.com email. A new account stays 'pending' until someone with
-   the manage_users permission approves it and gives it a role (there is no email verification, so
-   approval is what proves the person is really on the team). Signing in with ADMIN_PASSWORD is the
-   built-in Super Admin, used to approve the first accounts.
+   Team members sign up with a @leadrat.com email. The account is approved at once but has no role,
+   so it can't open the dashboard until someone with the manage_users permission assigns one.
+   Signing in with ADMIN_PASSWORD is the built-in Super Admin, used to assign the first roles.
+   (Accounts saved as 'pending' by an earlier version are treated the same: approved, no role yet.)
    A team member's role and status are looked up on every request, so a role change, disabling or
    removal takes effect at once. Resetting a password signs that person out everywhere. */
 const STAFF_DOMAIN = 'leadrat.com';
@@ -470,10 +470,10 @@ export function createCore(store) {
     const r = await store.transact(async (D) => {
       D.staff = D.staff || [];
       const dup = D.staff.find((x) => x.email === email);
-      if (dup) return { ok: false, errs: { email: dup.status === 'pending' ? 'This email already signed up and is waiting for approval.' : 'An account with this email already exists. Sign in instead.' } };
+      if (dup) return { ok: false, errs: { email: !dup.role ? 'This email already has an account and is waiting for a role.' : 'An account with this email already exists. Sign in instead.' } };
       if (D.staff.some((x) => x.mobile === mobile)) return { ok: false, errs: { mobile: 'This mobile number is already used by another team account.' } };
-      if (D.staff.filter((x) => x.status === 'pending').length >= 200) return { ok: false, msg: 'Too many sign-ups are waiting for approval. Please ask a Leadrat admin.' };
-      D.staff.push({ id: rid('ST', 12), first, last, email, mobile, country, pw: hashPw(form.password), pwv: 0, status: 'pending', role: '', at: String(Date.now()) });
+      if (D.staff.filter((x) => !x.role).length >= 200) return { ok: false, msg: 'Too many accounts are waiting for a role. Please ask a Leadrat admin.' };
+      D.staff.push({ id: rid('ST', 12), first, last, email, mobile, country, pw: hashPw(form.password), pwv: 0, status: 'active', role: '', at: String(Date.now()) });
       return { ok: true };
     });
     if (r.ok) await noteFail(att, key, 5, 3600 * 1000, 3600 * 1000); // at most 5 sign-ups an hour per network
@@ -498,8 +498,8 @@ export function createCore(store) {
       return { ok: false, msg: 'Wrong email or password. ' + left + ' attempt' + (left === 1 ? '' : 's') + ' left before a 15-minute lock.' };
     }
     if (att) await att.del(key);
-    if (s.status === 'pending') return { ok: false, msg: 'Your account is waiting for approval by a Leadrat admin.' };
-    if (s.status !== 'active') return { ok: false, msg: 'Your account is disabled. Please contact a Leadrat admin.' };
+    if (s.status === 'disabled') return { ok: false, msg: 'Your account is disabled. Please contact a Leadrat admin.' };
+    if (!s.role) return { ok: false, msg: 'Your account is approved. A Leadrat admin will assign your role soon; you can sign in after that.' };
     if (!rolesOf(D).some((r) => r.id === s.role && r.perms.includes('view_dashboard'))) return { ok: false, msg: 'Your role does not include dashboard access. Please contact a Leadrat admin.' };
     await store.transact(async (T) => { const x = (T.staff || []).find((y) => y.id === s.id); if (x) x.lastLogin = String(Date.now()); });
     return Object.assign({ ok: true }, issueSession({ r: 'staff', uid: s.id, v: +s.pwv || 0 }));
@@ -702,10 +702,9 @@ export function createCore(store) {
           if (me.uid && s.id === me.uid) return { error: "You can't change your own account here. Ask another admin." };
           const isSuper = me.roleId === SUPER_ROLE;
           if (s.role === SUPER_ROLE && !isSuper) return { error: "Only a Super Admin can change a Super Admin's account." };
-          if (action === 'staffReject') { if (s.status !== 'pending') return { error: 'Only pending sign-ups can be rejected.' }; D.staff = D.staff.filter((x) => x !== s); break; }
+          if (action === 'staffReject') { if (s.role) return { error: 'This account already has a role. Use Remove instead.' }; D.staff = D.staff.filter((x) => x !== s); break; }
           if (action === 'staffRemove') { D.staff = D.staff.filter((x) => x !== s); break; }
           if (action === 'staffReset') {
-            if (s.status === 'pending') return { error: 'Approve the account first.' };
             const temp = tempPassword();
             s.pw = hashPw(temp); s.pwv = (+s.pwv || 0) + 1;
             return { ok: true, temp };
@@ -718,10 +717,10 @@ export function createCore(store) {
             s.role = role.id;
           }
           if (action === 'staffApprove') {
-            if (s.status !== 'pending') return { error: 'This account is already approved.' };
-            s.status = 'active'; s.approvedAt = String(Date.now()); s.approvedBy = me.name;
+            // Assigning the first role ('staffApprove' is kept as the action name).
+            if (s.status === 'pending') s.status = 'active';
+            s.approvedAt = String(Date.now()); s.approvedBy = me.name;
           } else if (p.status !== undefined) {
-            if (s.status === 'pending') return { error: 'Approve the account first.' };
             if (!['active', 'disabled'].includes(p.status)) return { error: 'Unknown status.' };
             s.status = p.status;
           }

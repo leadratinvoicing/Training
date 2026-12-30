@@ -612,18 +612,18 @@ function rTeam(){
  const ae=document.activeElement;if(ae&&ae.closest('#tPend,#tStaff')&&ae.matches('select'))return;
  const staff=team.staff,roles=team.roles,isSuper=team.me.roleId==='super';
  const roleOpts=(sel,lock)=>roles.filter(r=>r.id!=='super'||isSuper||r.id===sel).map(r=>`<option value="${esc(r.id)}" ${r.id===sel?'selected':''} ${lock&&r.id!==sel?'disabled':''}>${esc(r.name)}</option>`).join('');
- const pend=staff.filter(s=>s.status==='pending');
+ const pend=staff.filter(s=>!s.role);
  $('#tPendN').textContent=pend.length||'';
- $('#tPend').innerHTML=pend.map(s=>`<div class="brow tm" data-st="${esc(s.id)}"><div><b>${esc(sName2(s))}</b><div class="mut">${esc(s.email)} · ${esc(fPhone(s.mobile))}${s.country?' · '+esc(s.country):''}</div><div class="mut">Signed up ${esc(fWhen(+s.at))}</div></div><div><label class="f sm">Role<select data-role-for="${esc(s.id)}"><option value="">Choose a role…</option>${roleOpts('')}</select></label></div><div class="acts"><button class="btn sm pri" type="button" data-ta="approve">Approve</button><button class="btn sm" type="button" data-ta="reject">Reject</button></div></div>`).join('')||'<div class="empty">No sign-ups waiting for approval.</div>';
+ $('#tPend').innerHTML=pend.map(s=>`<div class="brow tm" data-st="${esc(s.id)}"><div><b>${esc(sName2(s))}</b><div class="mut">${esc(s.email)} · ${esc(fPhone(s.mobile))}${s.country?' · '+esc(s.country):''}</div><div class="mut"><span class="badge b-done">Approved</span> Signed up ${esc(fWhen(+s.at))}</div></div><div><label class="f sm">Role<select data-role-for="${esc(s.id)}"><option value="">Choose a role…</option>${roleOpts('')}</select></label></div><div class="acts"><button class="btn sm pri" type="button" data-ta="approve">Assign role</button><button class="btn sm" type="button" data-ta="reject">Remove</button></div></div>`).join('')||'<div class="empty">Everyone has a role. New sign-ups appear here.</div>';
  const rf=$('#tRoleF'),rv=rf.value;rf.innerHTML='<option value="">All roles</option>'+roles.map(r=>`<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('');rf.value=roles.some(r=>r.id===rv)?rv:'';
  const q=$('#tSearch').value.trim().toLowerCase();
- const mem=staff.filter(s=>s.status!=='pending'&&(!rf.value||s.role===rf.value)&&(!q||[sName2(s),s.email,s.mobile].join(' ').toLowerCase().includes(q)));
- $('#tStaffN').textContent=staff.filter(s=>s.status!=='pending').length||'';
+ const mem=staff.filter(s=>s.role&&(!rf.value||s.role===rf.value)&&(!q||[sName2(s),s.email,s.mobile].join(' ').toLowerCase().includes(q)));
+ $('#tStaffN').textContent=staff.filter(s=>s.role).length||'';
  $('#tStaff').innerHTML=mem.map(s=>{const self=s.id===team.me.uid,lock=self||(s.role==='super'&&!isSuper);
   return `<div class="brow tm${s.status==='disabled'?' off':''}" data-st="${esc(s.id)}"><div><b>${esc(sName2(s))}</b>${self?' <span class="badge b-sch">You</span>':''}<div class="mut">${esc(s.email)} · ${esc(fPhone(s.mobile))}</div><div class="mut">${s.lastLogin?'Last sign-in '+esc(fWhen(+s.lastLogin)):'Never signed in'}${s.approvedBy?' · approved by '+esc(s.approvedBy):''}</div></div>
   <div class="tmr"><label class="f sm">Role<select data-role-set="${esc(s.id)}" ${lock?'disabled':''}>${roleOpts(s.role,lock)}</select></label><span class="badge ${s.status==='active'?'b-done':'b-miss'}">${s.status==='active'?'Active':'Disabled'}</span></div>
-  <div class="acts">${lock?'<span class="mut" style="font-size:12px">'+(self?'Your own account':'Super Admin only')+'</span>':`<button class="btn sm" type="button" data-ta="${s.status==='active'?'disable':'enable'}">${s.status==='active'?'Disable':'Enable'}</button><button class="btn sm" type="button" data-ta="reset">Reset password</button><button class="btn sm" type="button" data-ta="remove">Remove</button>`}</div></div>`}).join('')||`<div class="empty">${staff.some(s=>s.status!=='pending')?'No team members match.':'No team members yet. Approve a sign-up above.'}</div>`;
- const count=id=>staff.filter(s=>s.role===id&&s.status!=='pending').length;
+  <div class="acts">${lock?'<span class="mut" style="font-size:12px">'+(self?'Your own account':'Super Admin only')+'</span>':`<button class="btn sm" type="button" data-ta="${s.status==='active'?'disable':'enable'}">${s.status==='active'?'Disable':'Enable'}</button><button class="btn sm" type="button" data-ta="reset">Reset password</button><button class="btn sm" type="button" data-ta="remove">Remove</button>`}</div></div>`}).join('')||`<div class="empty">${staff.some(s=>s.role)?'No team members match.':'No team members with a role yet. Assign one above.'}</div>`;
+ const count=id=>staff.filter(s=>s.role===id).length;
  const canEditRole=r=>r.id!=='super'&&(isSuper||!r.perms.includes('manage_users'));
  $('#tRoles').innerHTML=`<table class="rmx"><thead><tr><th scope="col">Permission</th>${roles.map(r=>`<th scope="col"><span>${esc(r.name)}</span><small>${count(r.id)} member${count(r.id)===1?'':'s'}</small>${canEditRole(r)?`<button type="button" class="linkbtn rdel" data-rdel="${esc(r.id)}" aria-label="Delete role ${esc(r.name)}">Delete</button>`:''}</th>`).join('')}</tr></thead><tbody>${Object.keys(PERM_SHORT).map(p=>`<tr><th scope="row"><b>${esc(PERM_SHORT[p])}</b><small>${esc((team.perms||{})[p]||'')}</small></th>${roles.map(r=>{const on=r.perms.includes(p),fixed=!canEditRole(r)||p==='view_dashboard'||(p==='manage_users'&&!isSuper);return `<td><input type="checkbox" data-rp="${esc(r.id)}" value="${p}" ${on?'checked':''} ${fixed?'disabled':''} aria-label="${esc(r.name)}: ${esc(PERM_SHORT[p])}"></td>`}).join('')}</tr>`).join('')}</tbody></table>`;
 }
@@ -633,8 +633,8 @@ $('#tSearch').addEventListener('input',rTeam);$('#tRoleF').addEventListener('cha
 $('#teamBlk').addEventListener('click',async e=>{const b=e.target.closest('[data-ta]');if(!b||!db)return;const id=b.closest('[data-st]').dataset.st,s=(team.staff||[]).find(x=>x.id===id);if(!s)return;const nm=sName2(s);
  const a=b.dataset.ta;
  if(a==='approve'){const role=$(`[data-role-for="${id}"]`).value;if(!role){$('#tMsg').textContent=`Choose a role for ${nm} first.`;$(`[data-role-for="${id}"]`).focus();return}
-  return teamAct('staffApprove',{id,role},`${nm} approved as ${roleName(role)}. They can sign in now.`)}
- if(a==='reject'){if(!arm(b,'Click again to reject'))return;return teamAct('staffReject',{id},`Sign-up from ${nm} rejected.`)}
+  return teamAct('staffApprove',{id,role},`${nm} is now ${roleName(role)} and can sign in.`)}
+ if(a==='reject'){if(!arm(b,'Click again to remove'))return;return teamAct('staffReject',{id},`${nm}'s account removed.`)}
  if(a==='disable'){if(!arm(b,'Click again to disable'))return;return teamAct('staffUpdate',{id,status:'disabled'},`${nm} is disabled and signed out.`)}
  if(a==='enable')return teamAct('staffUpdate',{id,status:'active'},`${nm} can sign in again.`);
  if(a==='remove'){if(!arm(b,'Click again to remove'))return;return teamAct('staffRemove',{id},`${nm} removed from the team.`)}
