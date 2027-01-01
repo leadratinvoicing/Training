@@ -683,7 +683,7 @@ $('#tRoles').addEventListener('click',async e=>{const b=e.target.closest('[data-
 $('#roleForm').addEventListener('submit',async e=>{e.preventDefault();if(!db)return;const name=$('#rName').value.trim();if(!name){$('#rMsg').textContent='Give the role a name.';return}
  const r=await teamAct('roleSave',{name,perms:['view_dashboard']},`Role “${name}” added. Tick its permissions in the table.`,$('#rMsg'));if(r&&r.ok)$('#rName').value=''});
 /* ---------- Reports (Excel .xlsx and PDF) ---------- */
-const REP_TITLE={reschedules:'Reschedules (each change)',reschedByCo:'Reschedules by company',bookings:'Bookings',attendance:'Attendance by company',sessions:'Sessions & seat utilisation',trainers:'Trainer workload',certs:'Certificates issued',dedicated:'Dedicated training requests'};
+const REP_TITLE={pool:'Pool training',reschedules:'Reschedules (each change)',reschedByCo:'Reschedules by company',bookings:'Bookings',attendance:'Attendance by company',sessions:'Sessions & seat utilisation',trainers:'Trainer workload',certs:'Certificates issued',dedicated:'Dedicated training requests'};
 const ST_LABEL={confirmed:'Scheduled',attended:'Attended',noshow:'No-show',cancelled:'Cancelled',requested:'Requested',declined:'Declined'};
 function repRange(){
  const q=$('#repQuick').value,t=today(),first=t.slice(0,8)+'01';
@@ -697,6 +697,9 @@ const hrs=m=>Math.round((+m||0)/6)/10;
 function buildReport(kind){
  const rg=repRange(),bk=allBookings(),when=b=>b.date||(b.at?ymd(new Date(+b.at)):'');
  const mvR=k=>(MOVE_R[k]||k||'').replace(' (please specify)','');
+ if(kind==='pool'){const rows=bk.filter(b=>isPool(b.track)&&inR(b.date,rg)).sort((x,y)=>(x.date+x.time).localeCompare(y.date+y.time));
+  return {cols:['Date','Start (IST)','End (IST)','Pool training','Language','Trainer','Company','Subdomain','Contact','Email','Mobile','Seats','No. of seats','Seats filled in session','Status','Booking ID'],
+   rows:rows.map(b=>{const s=sessions.get(b.sid);return [b.date,fTime(b.time),fTime(endT(b.time,b.dur)),T(b.track).name,b.lang||(s&&s.lang)||'',b.trainer||'',b.company||'',b.subdomain?b.subdomain+'.leadrat.com':'',b.contact||'',b.email||'',b.mobile||'',(b.seats||[]).map(lbl).join(', '),(b.seats||[]).length,s?`${(+s.cap||0)-left(s)} / ${+s.cap||0}`:'',ST_LABEL[b.status]||b.status,b.bid]})}}
  if(kind==='reschedules'){const rows=[];for(const b of bk)for(const m of b.moves||[]){const d=ymd(new Date(+m.at));if(inR(d,rg))rows.push([d,fTime(new Date(+m.at).toTimeString().slice(0,5)),b.bid,b.company||'',b.subdomain?b.subdomain+'.leadrat.com':'',T(b.track).name,m.fromDate||'',m.fromTime?fTime(m.fromTime):'',m.toDate||'',m.toTime?fTime(m.toTime):'',mvR(m.reason),m.note||'',m.by||''])}
   return {cols:['Rescheduled on','At','Booking ID','Company','Subdomain','Training','From date','From time','To date','To time','Reason','Details','Rescheduled by'],rows:rows.sort((x,y)=>(x[0]+x[1]).localeCompare(y[0]+y[1]))}}
  if(kind==='reschedByCo'){const by=new Map();for(const b of bk)for(const m of b.moves||[]){if(!inR(ymd(new Date(+m.at)),rg))continue;const k=b.company||'Unnamed client';const r=by.get(k)||{sub:b.subdomain||'',n:0,bk:new Set(),trainer:0,client:0,technical:0,other:0};r.n++;r.bk.add(b.bid);r[m.reason]=(r[m.reason]||0)+1;by.set(k,r)}
