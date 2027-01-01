@@ -330,6 +330,9 @@ function teamsLink(v) {
     return ok ? u.href : '';
   } catch (e) { return ''; }
 }
+/* Why a booking was rescheduled (recorded on every trainer reschedule, for the Reschedules report). */
+const MOVE_REASONS = { trainer: 'By trainer', client: 'By client', technical: 'Technical issues', other: 'Other' };
+function movesOf(b) { return Array.isArray(b.moves) ? b.moves : []; }
 function itemOut(b) { return { bid: b.bid, sid: b.sid, track: b.track, date: b.date, time: b.time, dur: +b.dur || 60, trainer: b.trainer, link: b.link || '', seats: seatsOf(b), company: b.company, subdomain: b.subdomain || '', mobile: b.mobile || '', contact: b.contact, email: b.email, lang: b.lang, trainees: b.trainees, focus: b.focus, status: b.status, people: +b.people || 0, pref: b.pref || '', reply: b.reply || '', at: +b.at || 0 }; }
 function certOut(c) { return { cid: c.cid, name: c.name, company: c.company, program: c.program, issued: c.issued, status: c.status || 'issued', at: +c.at || 0 }; }
 
@@ -374,9 +377,10 @@ function ensureSchedule(D) {
   D.settings.seededTo = until;
 }
 
-function account(D, token) {
+/** admin: also include each booking's reschedule history (reasons and notes are internal). */
+function account(D, token, admin) {
   const its = D.bookings.filter((b) => b.token === token);
-  const items = {}; its.forEach((b) => { items[b.bid] = itemOut(b); });
+  const items = {}; its.forEach((b) => { items[b.bid] = itemOut(b); if (admin) items[b.bid].moves = movesOf(b); });
   const certs = {}; D.certificates.filter((c) => c.token === token).forEach((c) => { certs[c.cid] = certOut(c); });
   const last = its.slice().sort((a, b) => (+a.at) - (+b.at)).pop();
   return { profile: last ? { company: last.company, subdomain: last.subdomain || '', mobile: last.mobile || '', contact: last.contact, email: last.email, lang: last.lang } : null, items, certs };
@@ -429,7 +433,7 @@ export function createCore(store) {
       const toks = {};
       D.bookings.forEach((b) => { if (b.token) toks[b.token] = 1; });
       D.certificates.forEach((c) => { if (c.token) toks[c.token] = 1; });
-      out.accounts = Object.keys(toks).map((t) => { const a = Object.assign({ uid: t }, account(D, t)); return withTenant(a, a.profile); });
+      out.accounts = Object.keys(toks).map((t) => { const a = Object.assign({ uid: t }, account(D, t, true)); return withTenant(a, a.profile); });
       // Names for the "Assign trainer" picker: active team members.
       out.trainers = (D.staff || []).filter((x) => x.status !== 'disabled').map((x) => (x.first + ' ' + x.last).trim()).sort((a, b) => a.localeCompare(b));
       if (can(me, 'manage_users')) {
@@ -682,6 +686,10 @@ export function createCore(store) {
           if (b.status !== 'confirmed') return { error: 'Only scheduled bookings can be moved.' };
           const s = find(D.sessions, 'id', p.sid); if (!s) return { error: 'Session not found.' };
           if (s.id === b.sid) return { error: 'The booking is already in that session.' };
+          const reason = MOVE_REASONS[p.reason] ? p.reason : '';
+          if (!reason) return { error: 'Pick a reason for the reschedule.' };
+          const note = String(p.note || '').trim().replace(/\s+/g, ' ').slice(0, 300);
+          if (reason === 'other' && !note) return { error: 'Please specify the reason.' };
           const misfit = fits(D, s, b.track);
           if (misfit) return { error: misfit };
           const need = seatsOf(b).length || 1, used = {};
@@ -689,8 +697,9 @@ export function createCore(store) {
           const free = [];
           for (let n = 1; n <= (+s.cap || 0) && free.length < need; n++) if (!used[n]) free.push(n);
           if (free.length < need) return { error: 'That session has only ' + free.length + ' free seat' + (free.length === 1 ? '' : 's') + '; this booking needs ' + need + '.' };
-          Object.assign(b, { sid: s.id, date: s.date, time: s.time, dur: s.track === 'admin' ? DUR[b.track] : s.dur, trainer: s.trainer, link: s.link || '', seats: free.join(','), moved: String(Date.now()) });
-          return { ok: true, item: itemOut(b) };
+          const move = { at: Date.now(), fromDate: b.date, fromTime: b.time, toDate: s.date, toTime: s.time, reason, note, by: me.name };
+          Object.assign(b, { sid: s.id, date: s.date, time: s.time, dur: s.track === 'admin' ? DUR[b.track] : s.dur, trainer: s.trainer, link: s.link || '', seats: free.join(','), moved: String(Date.now()), moves: [...movesOf(b), move].slice(-50) });
+          return { ok: true, item: Object.assign(itemOut(b), { moves: movesOf(b) }) };
         }
         case 'confirmRequest': {
           // Trainer confirms a dedicated training request with its date and time.

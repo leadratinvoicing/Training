@@ -632,3 +632,4 @@ input[type=password]::-ms-reveal,input[type=password]::-ms-clear{display:none}
 .rep{border-collapse:collapse;font-size:12px;width:100%;white-space:nowrap}
 .rep th{background:var(--bg);text-align:left;padding:7px 10px;font-weight:700}
 .rep td{padding:6px 10px;border-top:1px solid var(--line)}
+.mv .f.mvr,.mv .f.mvn{flex:1 1 220px}
