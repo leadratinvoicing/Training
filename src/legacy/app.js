@@ -125,7 +125,7 @@ function rBoard(){
  const card=t=>{const st=trackState(t.id),e=elig(t.id);
   const cls={pend:t.pool?'b-sch':'b-pend',sch:'b-sch',done:'b-done',miss:'b-miss',req:'b-cp'}[st.k];
   const book=lb=>`<button class="btn sm" data-book="${t.id}">${lb}</button>`;
-  const act=st.k==='req'?book('View request'):t.ded&&st.k==='pend'?book('Request dedicated training'):st.k==='sch'?`<div class="acts"><button class="btn sm" data-tk="${esc(st.item.bid)}">View ticket</button>${book(t.pool?'Book another':t.ded?'Request another':'Book next slot')}</div>`:e.ok?`<button class="btn sm ${st.k==='pend'&&PARTS.includes(t.id)?'pri':''}" data-book="${t.id}">${st.k==='done'?'Book another batch':t.pool?'Join a session':'Book slot'}</button>`:st.k==='done'?'':`<span class="mut" style="font-size:13px">${esc(e.title)}</span>`;
+  const act=st.k==='req'?book('View request'):t.ded&&st.k==='pend'?book('Request dedicated training'):st.k==='sch'?`<div class="acts">${st.item.link?`<a class="btn sm pri" href="${esc(st.item.link)}" target="_blank" rel="noopener">Join Teams</a>`:''}<button class="btn sm" data-tk="${esc(st.item.bid)}">View ticket</button>${book(t.pool?'Book another':t.ded?'Request another':'Book next slot')}</div>`:e.ok?`<button class="btn sm ${st.k==='pend'&&PARTS.includes(t.id)?'pri':''}" data-book="${t.id}">${st.k==='done'?'Book another batch':t.pool?'Join a session':'Book slot'}</button>`:st.k==='done'?'':`<span class="mut" style="font-size:13px">${esc(e.title)}</span>`;
   const k=t.ded?'Dedicated training · on request':t.pool?'Pool training · '+t.dur+' min':PARTS.includes(t.id)?T(t.id).dur+' min':'45 min';
   const h=t.pool||t.ded?t.name:PARTS.includes(t.id)?t.short+' · '+t.sub:t.sub.split(' · ')[0];
   const sched=t.pool?`<span class="when pool-when">${esc(t.sub.split(' · ').slice(1).join(' · '))}</span>`:'';
@@ -433,7 +433,8 @@ function receipt(it,fresh){
  $('#dlgT').textContent='';
  $('#dlgB').innerHTML=`${fresh?`<div class="okhead"><i aria-hidden="true">✓</i><div><h2 style="font-size:26px">You're booked!</h2><span class="mut" style="font-size:14px">Seats are now locked for everyone else.</span></div></div>`:''}
  <div class="ticket"><div class="t1"><div><small>Booking ID</small><div class="bid">${esc(it.bid)}</div></div><i class="logo" role="img" aria-label="Leadrat"></i></div><div class="perf"></div>
- <dl><div><dt>Training</dt><dd>${esc(T(it.track).name)}<br><span class="mut" style="font-weight:500">${esc(subOf(it.track))}</span></dd></div><div><dt>Date</dt><dd>${esc(fDate(it.date))}</dd></div><div><dt>Time</dt><dd>${esc(fTime(it.time))} – ${esc(fTime(endT(it.time,it.dur)))} IST</dd></div><div><dt>Seats</dt><dd>${esc((it.seats||[]).map(lbl).join(', '))}</dd></div><div><dt>Language</dt><dd>${esc(it.lang||'—')}</dd></div><div><dt>Company</dt><dd>${esc(it.company)}${it.subdomain&&it.company!==it.subdomain+'.leadrat.com'?`<br><span class="mut" style="font-weight:500">${esc(it.subdomain)}.leadrat.com</span>`:''}</dd></div><div><dt>Contact</dt><dd>${it.contact?esc(it.contact)+'<br>':''}<span class="mut" style="font-weight:500">${esc(it.email)}${it.mobile?' · '+esc(fPhone(it.mobile)):''}</span></dd></div></dl></div>
+ <dl><div><dt>Training</dt><dd>${esc(T(it.track).name)}<br><span class="mut" style="font-weight:500">${esc(subOf(it.track))}</span></dd></div><div><dt>Date</dt><dd>${esc(fDate(it.date))}</dd></div><div><dt>Time</dt><dd>${esc(fTime(it.time))} – ${esc(fTime(endT(it.time,it.dur)))} IST</dd></div><div><dt>Seats</dt><dd>${esc((it.seats||[]).map(lbl).join(', '))}</dd></div><div><dt>Language</dt><dd>${esc(it.lang||'—')}</dd></div>${it.trainer?`<div><dt>Trainer</dt><dd>${esc(it.trainer)}</dd></div>`:''}<div><dt>Company</dt><dd>${esc(it.company)}${it.subdomain&&it.company!==it.subdomain+'.leadrat.com'?`<br><span class="mut" style="font-weight:500">${esc(it.subdomain)}.leadrat.com</span>`:''}</dd></div><div><dt>Contact</dt><dd>${it.contact?esc(it.contact)+'<br>':''}<span class="mut" style="font-weight:500">${esc(it.email)}${it.mobile?' · '+esc(fPhone(it.mobile)):''}</span></dd></div></dl></div>
+ ${it.link?`<a class="btn pri join" href="${esc(it.link)}" target="_blank" rel="noopener">Join Teams meeting</a>`:`<p class="mut" style="font-size:13px;margin:0">Your Teams meeting link will appear here once your trainer adds it.</p>`}
  <div class="bigdisc" style="padding:12px 14px"><p style="font-size:14px"><b style="font-size:15px">Please attend on time.</b> A missed session blocks rebooking for 7 days.</p></div>
  <div class="btns"><button class="btn pri" id="icsBtn">Download calendar (.ics)</button><button class="btn" id="copyBtn">Copy details</button>${fresh?'<button class="btn" id="again">Done</button>':''}</div><div id="icsOut"></div>`;
  openOv();
@@ -445,7 +446,8 @@ function icsText(it){
  `UID:${it.bid}@leadrat-training`,`DTSTAMP:${new Date().toISOString().replace(/[-:]/g,'').slice(0,15)}Z`,
  `DTSTART:${icsDt(it.date,it.time)}`,`DTEND:${icsDt(it.date,endT(it.time,it.dur))}`,
  `SUMMARY:${e('Leadrat '+T(it.track).name)}`,
- `DESCRIPTION:${e(`${subOf(it.track)}\nBooking ID ${it.bid}\nSeats: ${(it.seats||[]).map(lbl).join(', ')}\nLanguage: ${it.lang||'-'}\nCompany: ${it.company}${it.trainer?'\nTrainer: '+it.trainer:''}\nAttendance is mandatory. A missed session blocks rebooking for 7 days.`)}`,
+ `DESCRIPTION:${e(`${subOf(it.track)}\nBooking ID ${it.bid}\nSeats: ${(it.seats||[]).map(lbl).join(', ')}\nLanguage: ${it.lang||'-'}\nCompany: ${it.company}${it.trainer?'\nTrainer: '+it.trainer:''}${it.link?'\nJoin Microsoft Teams meeting: '+it.link:''}\nAttendance is mandatory. A missed session blocks rebooking for 7 days.`)}`,
+ ...(it.link?['LOCATION:Microsoft Teams meeting',`URL:${it.link}`]:[]),
  'BEGIN:VALARM','TRIGGER:-PT30M','ACTION:DISPLAY','DESCRIPTION:Leadrat training starts in 30 minutes','END:VALARM',
  'END:VEVENT','END:VCALENDAR'].join('\r\n');
 }
@@ -456,7 +458,7 @@ async function save(filename,data,fallbackEl,fallbackText){
 }
 function ics(it){if(it)save(`leadrat-training-${it.bid}.ics`,icsText(it),$('#icsOut'),icsText(it))}
 async function copyRcpt(it){
- if(!it)return;const t=`Leadrat ${T(it.track).name} — Booking ID ${it.bid}\n${fDate(it.date)}, ${fTime(it.time)}–${fTime(endT(it.time,it.dur))} IST\nSeats: ${(it.seats||[]).map(lbl).join(', ')}\nCompany: ${it.company}`;
+ if(!it)return;const t=`Leadrat ${T(it.track).name} — Booking ID ${it.bid}\n${fDate(it.date)}, ${fTime(it.time)}–${fTime(endT(it.time,it.dur))} IST\nSeats: ${(it.seats||[]).map(lbl).join(', ')}\nCompany: ${it.company}${it.trainer?'\nTrainer: '+it.trainer:''}${it.link?'\nJoin Microsoft Teams meeting: '+it.link:''}`;
  try{await navigator.clipboard.writeText(t);$('#copyBtn').textContent='Copied ✓'}catch{$('#copyBtn').textContent='Copy not allowed'}
 }
 
@@ -559,10 +561,16 @@ function rAccounts(){
   const certs=Object.values(a.certs||{}).filter(c=>c&&c.cid&&c.status!=='revoked');
   const lk=a.tenant&&+a.tenant.lockUntil>Date.now()?`<span class="badge b-miss" title="7 days after their last booking. Use Reschedule to move a booking anyway.">Booking locked until ${esc(fWhen(a.tenant.lockUntil))}</span>`:'';
   return `<div class="acc" data-u="${esc(a.uid)}"><div class="acc-h"><div><b>${esc(p.company||'Unnamed client')}</b> ${lk}<div class="mut" style="font-size:14px">${p.subdomain&&p.company!==p.subdomain+'.leadrat.com'?esc(p.subdomain)+'.leadrat.com · ':''}${esc(p.contact||'')} · ${esc(p.email||'')}${p.mobile?' · '+esc(fPhone(p.mobile)):''}${p.lang?' · '+esc(p.lang):''}</div></div><div class="acts">${badges}${certs.length?`<span class="badge b-cd">${certs.length} cert${certs.length>1?'s':''}</span>`:''}<button class="btn sm" data-a="open" aria-expanded="${open}">${open?'Close':'Manage'}</button></div></div>
-  ${open?`<div class="acc-b">${its.map(b=>`<div class="brow" data-b="${esc(b.bid)}"><div><b>${esc(T(b.track).name)}</b> · ${esc(b.bid)}<div class="mut">${b.date?esc(fDate(b.date))+' · '+esc(fTime(b.time)):'Dedicated request · '+esc(b.people)+' attendees · '+esc(b.status)} · Seats ${esc((b.seats||[]).map(lbl).join(', ')||'—')}${b.lang?' · Language: '+esc(b.lang):''}${b.trainees?' · '+esc(b.trainees):''}</div></div><div><span class="badge ${{confirmed:'b-sch',attended:'b-done',noshow:'b-miss',cancelled:'b-pend'}[b.status]||'b-pend'}">${esc({confirmed:'Scheduled',attended:'Attended',noshow:'No-show',cancelled:'Cancelled'}[b.status]||b.status)}</span></div><div class="acts">${b.status!=='attended'?'<button class="btn sm" data-a="att">Mark attended</button>':''}${b.status!=='noshow'?'<button class="btn sm" data-a="ns">Mark no-show</button>':''}${b.status==='confirmed'?`<button class="btn sm" data-a="move" aria-expanded="${moveOpen===b.bid}">Reschedule</button><button class="btn sm" data-a="cancel">Cancel</button>`:''}</div>${moveOpen===b.bid?moveForm(b):''}</div>`).join('')||'<span class="mut">No bookings.</span>'}
+  ${open?`<div class="acc-b">${its.map(b=>`<div class="brow" data-b="${esc(b.bid)}"><div><b>${esc(T(b.track).name)}</b> · ${esc(b.bid)}<div class="mut">${b.date?esc(fDate(b.date))+' · '+esc(fTime(b.time)):'Dedicated request · '+esc(b.people)+' attendees · '+esc(b.status)} · Seats ${esc((b.seats||[]).map(lbl).join(', ')||'—')}${b.lang?' · Language: '+esc(b.lang):''}${b.trainees?' · '+esc(b.trainees):''}${b.trainer?' · Trainer: '+esc(b.trainer):''}</div></div><div><span class="badge ${{confirmed:'b-sch',attended:'b-done',noshow:'b-miss',cancelled:'b-pend'}[b.status]||'b-pend'}">${esc({confirmed:'Scheduled',attended:'Attended',noshow:'No-show',cancelled:'Cancelled'}[b.status]||b.status)}</span></div><div class="acts">${b.status!=='attended'?'<button class="btn sm" data-a="att">Mark attended</button>':''}${b.status!=='noshow'?'<button class="btn sm" data-a="ns">Mark no-show</button>':''}${b.status==='confirmed'?`<button class="btn sm" data-a="move" aria-expanded="${moveOpen===b.bid}">Reschedule</button><button class="btn sm" data-a="cancel">Cancel</button>`:''}</div>${b.status==='confirmed'&&b.date?slotForm(b):''}${moveOpen===b.bid?moveForm(b):''}</div>`).join('')||'<span class="mut">No bookings.</span>'}
    ${certs.map(c=>`<div class="brow" data-c="${esc(c.cid)}"><div><b>${esc(PROG[c.program]||c.program)} certificate</b> · ${esc(c.cid)}<div class="mut">${esc(c.name)} · issued ${esc(fDate(c.issued))}</div></div><div><span class="badge b-cd">Issued</span></div><div class="acts"><button class="btn sm" data-a="revoke">Revoke</button></div></div>`).join('')}
    <form class="issue" data-issue><label class="f">Certificate for<select name="prog"><option value="admin">Admin Training</option><option value="user">User Training</option></select></label><label class="f">Name on certificate<input name="name" required maxlength="80" value="${esc(p.contact||'')}"></label><label class="f">Issue date<input name="date" type="date" required value="${today()}"></label><button class="btn pri" type="submit">Mark certified &amp; issue</button></form>
   </div>`:''}</div>`}).join('')||'<div class="empty">No client accounts yet. They appear when a client makes their first booking.</div>';
+}
+/* Trainer and Teams meeting link for the booking's slot (shared by every company booked into that slot). */
+function slotForm(b){
+ const names=[...new Set([...(team.trainers||[]),...(b.trainer?[b.trainer]:[])])].sort((x,y)=>x.localeCompare(y));
+ const opts='<option value="">Not assigned</option>'+names.map(n=>`<option ${n===b.trainer?'selected':''}>${esc(n)}</option>`).join('');
+ return `<form class="slotf" data-slot="${esc(b.bid)}"><label class="f">Assign trainer<select name="trainer">${opts}</select></label><label class="f">Teams meeting link<input name="link" type="url" inputmode="url" maxlength="1500" placeholder="https://teams.microsoft.com/l/meetup-join/…" value="${esc(b.link||'')}"></label><div class="acts"><button class="btn sm pri" type="submit">Save</button>${b.link?`<a class="btn sm" href="${esc(b.link)}" target="_blank" rel="noopener">Open link</a>`:''}</div></form>`;
 }
 /* Trainer reschedule: any upcoming session of the same training with enough free seats; ignores the client booking rules. */
 function moveForm(b){
@@ -721,6 +729,12 @@ $('#accounts').addEventListener('click',async e=>{
  }catch(err){$('#bMsg').textContent='Could not save: '+(err?.message||'error')}
 });
 $('#accounts').addEventListener('submit',async e=>{
+ const sf=e.target.closest('[data-slot]');
+ if(sf){e.preventDefault();if(!db)return;const d=Object.fromEntries(new FormData(sf)),m=$('#bMsg');m.textContent='Saving…';
+  try{const r=await db.admin('slotInfo',{bid:sf.dataset.slot,trainer:d.trainer,link:d.link});document.activeElement?.blur();
+   m.textContent=r&&r.error?r.error:`Saved${d.trainer?': trainer '+d.trainer:''}${d.link?', Teams link added':''}.${r&&r.shared>1?' Applied to all '+r.shared+' bookings in this slot.':''} Clients see it on their ticket.`;rAccounts()}
+  catch(x){m.textContent=x?.message||'Could not save.'}
+  return}
  const mv=e.target.closest('[data-mv]');
  if(mv){e.preventDefault();const sid=new FormData(mv).get('sid');if(!sid)return;
   try{const r=await db.admin('reschedule',{bid:mv.dataset.mv,sid});moveOpen=null;const it=r&&r.item;$('#bMsg').textContent=it?`Moved ${it.bid} to ${fDate(it.date)} · ${fTime(it.time)} IST, seats ${(it.seats||[]).map(lbl).join(', ')}. The client's dashboard shows the new time.`:'Moved.';rAccounts()}

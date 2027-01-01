@@ -102,7 +102,7 @@ const DEFAULT_ROLES = [
 /* The permission each admin action needs. Actions not listed here are refused. */
 const ACTION_PERM = {
   saveSession: 'manage_sessions', updateSession: 'manage_sessions', deleteSession: 'manage_sessions',
-  updateBooking: 'manage_bookings', releaseSeat: 'manage_bookings', reschedule: 'manage_bookings', confirmRequest: 'manage_bookings', declineRequest: 'manage_bookings',
+  updateBooking: 'manage_bookings', slotInfo: 'manage_bookings', releaseSeat: 'manage_bookings', reschedule: 'manage_bookings', confirmRequest: 'manage_bookings', declineRequest: 'manage_bookings',
   upsertCert: 'manage_certificates',
   setConfig: 'manage_content', docLink: 'manage_content', docChunk: 'manage_content', docFinish: 'manage_content', docDelete: 'manage_content', helpSave: 'manage_content', helpDelete: 'manage_content',
   staffApprove: 'manage_users', staffReject: 'manage_users', staffUpdate: 'manage_users', staffRemove: 'manage_users', staffReset: 'manage_users', roleSave: 'manage_users', roleDelete: 'manage_users',
@@ -319,7 +319,18 @@ function fits(D, s, track) {
   }
   return 'Pick a session of the same training.';
 }
-function itemOut(b) { return { bid: b.bid, sid: b.sid, track: b.track, date: b.date, time: b.time, dur: +b.dur || 60, trainer: b.trainer, seats: seatsOf(b), company: b.company, subdomain: b.subdomain || '', mobile: b.mobile || '', contact: b.contact, email: b.email, lang: b.lang, trainees: b.trainees, focus: b.focus, status: b.status, people: +b.people || 0, pref: b.pref || '', reply: b.reply || '', at: +b.at || 0 }; }
+/** A Microsoft Teams meeting link (https://teams.microsoft.com/… or https://teams.live.com/…), else ''. */
+function teamsLink(v) {
+  v = String(v || '').trim();
+  if (!v || v.length > 1500) return '';
+  try {
+    const u = new URL(v);
+    const h = u.hostname.toLowerCase();
+    const ok = u.protocol === 'https:' && (h === 'teams.microsoft.com' || h.endsWith('.teams.microsoft.com') || h === 'teams.live.com' || h === 'teams.cloud.microsoft' || h.endsWith('.teams.cloud.microsoft'));
+    return ok ? u.href : '';
+  } catch (e) { return ''; }
+}
+function itemOut(b) { return { bid: b.bid, sid: b.sid, track: b.track, date: b.date, time: b.time, dur: +b.dur || 60, trainer: b.trainer, link: b.link || '', seats: seatsOf(b), company: b.company, subdomain: b.subdomain || '', mobile: b.mobile || '', contact: b.contact, email: b.email, lang: b.lang, trainees: b.trainees, focus: b.focus, status: b.status, people: +b.people || 0, pref: b.pref || '', reply: b.reply || '', at: +b.at || 0 }; }
 function certOut(c) { return { cid: c.cid, name: c.name, company: c.company, program: c.program, issued: c.issued, status: c.status || 'issued', at: +c.at || 0 }; }
 
 /* ---------------- weekly timetable ----------------
@@ -419,6 +430,8 @@ export function createCore(store) {
       D.bookings.forEach((b) => { if (b.token) toks[b.token] = 1; });
       D.certificates.forEach((c) => { if (c.token) toks[c.token] = 1; });
       out.accounts = Object.keys(toks).map((t) => { const a = Object.assign({ uid: t }, account(D, t)); return withTenant(a, a.profile); });
+      // Names for the "Assign trainer" picker: active team members.
+      out.trainers = (D.staff || []).filter((x) => x.status !== 'disabled').map((x) => (x.first + ' ' + x.last).trim()).sort((a, b) => a.localeCompare(b));
       if (can(me, 'manage_users')) {
         out.staff = (D.staff || []).map(staffOut).sort((a, b) => +b.at - +a.at);
         out.roles = rolesOf(D);
@@ -572,7 +585,7 @@ export function createCore(store) {
       }
       let bid; do { bid = rid('LR-', 6); } while (D.bookings.some((b) => b.bid === bid));
       const dur = s.track === 'admin' ? DUR[track] : s.dur;
-      const row = Object.assign({ bid, token, sid: s.id, track, date: s.date, time: s.time, dur, trainer: s.trainer, seats: nums.join(',') }, form, { status: 'confirmed', at: String(Date.now()), marked: '' });
+      const row = Object.assign({ bid, token, sid: s.id, track, date: s.date, time: s.time, dur, trainer: s.trainer, link: s.link || '', seats: nums.join(',') }, form, { status: 'confirmed', at: String(Date.now()), marked: '' });
       D.bookings.push(row);
       return { ok: true, item: itemOut(row) };
     });
@@ -641,6 +654,22 @@ export function createCore(store) {
           if (q.marked) b.marked = String(q.marked);
           break;
         }
+        case 'slotInfo': {
+          // Trainer and Teams meeting link for a booking's slot: saved on the session, so every company
+          // booked into that slot (and later bookings) gets the same trainer and link. A dedicated
+          // training has no shared slot, so it is saved on that booking only.
+          const b = find(D.bookings, 'bid', p.bid); if (!b) return { error: 'Booking not found.' };
+          const trainer = String(p.trainer || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+          const raw = String(p.link || '').trim();
+          const link = teamsLink(raw);
+          if (raw && !link) return { error: 'Paste a Microsoft Teams meeting link (it starts with https://teams.microsoft.com/ or https://teams.live.com/).' };
+          const s = b.sid ? find(D.sessions, 'id', b.sid) : null;
+          if (s) {
+            Object.assign(s, { trainer, link });
+            D.bookings.forEach((x) => { if (x.sid === s.id && x.status !== 'cancelled') Object.assign(x, { trainer, link }); });
+          } else Object.assign(b, { trainer, link });
+          return { ok: true, shared: s ? D.bookings.filter((x) => x.sid === s.id && x.status !== 'cancelled').length : 1 };
+        }
         case 'reschedule': {
           // Trainer override: moves a booking to another session of the same training, ignoring the client booking rules.
           const b = find(D.bookings, 'bid', p.bid); if (!b) return { error: 'Booking not found.' };
@@ -654,7 +683,7 @@ export function createCore(store) {
           const free = [];
           for (let n = 1; n <= (+s.cap || 0) && free.length < need; n++) if (!used[n]) free.push(n);
           if (free.length < need) return { error: 'That session has only ' + free.length + ' free seat' + (free.length === 1 ? '' : 's') + '; this booking needs ' + need + '.' };
-          Object.assign(b, { sid: s.id, date: s.date, time: s.time, dur: s.track === 'admin' ? DUR[b.track] : s.dur, trainer: s.trainer, seats: free.join(','), moved: String(Date.now()) });
+          Object.assign(b, { sid: s.id, date: s.date, time: s.time, dur: s.track === 'admin' ? DUR[b.track] : s.dur, trainer: s.trainer, link: s.link || '', seats: free.join(','), moved: String(Date.now()) });
           return { ok: true, item: itemOut(b) };
         }
         case 'confirmRequest': {

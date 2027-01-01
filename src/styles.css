@@ -599,3 +599,9 @@ code.tmp{font-size:14px;background:var(--card);border:1.5px dashed var(--brand);
 #admin.np-manage_bookings #aReq form{display:none}
 /* Our own eye toggle replaces the browser's built-in password reveal button. */
 input[type=password]::-ms-reveal,input[type=password]::-ms-clear{display:none}
+/* Admin: trainer + Teams link for a booking's slot */
+.slotf{grid-column:1/-1;display:grid;grid-template-columns:minmax(160px,1fr) minmax(220px,2fr) auto;gap:10px;align-items:end;padding:10px 12px;border-radius:10px;background:var(--card);border:1px solid var(--line)}
+.slotf .f{font-size:12px}
+.slotf select,.slotf input{min-height:38px;font-size:13px}
+@media(max-width:760px){.slotf{grid-template-columns:1fr}}
+.btn.join{justify-self:stretch;text-align:center}

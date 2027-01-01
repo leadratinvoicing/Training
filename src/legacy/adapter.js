@@ -34,7 +34,7 @@ window.claude = (function () {
     if (key === 'config') f(sDoc('settings', st.config));
     if (key === 'mine') f(sDoc(token, st.mine));
     if (key === 'docs') f(sCol((st.docs || []).map(function (d) { return sDoc(d.id, d); })));
-    if (key === 'team' && st.me) f({ me: st.me, staff: st.staff || null, roles: st.roles || null, perms: st.perms || null });
+    if (key === 'team' && st.me) f({ me: st.me, staff: st.staff || null, roles: st.roles || null, perms: st.perms || null, trainers: st.trainers || [] });
     if (key === 'accounts' && st.accounts) f(sCol(st.accounts.map(function (a) { return sDoc(a.uid, a); })));
   }
   async function refresh() {
