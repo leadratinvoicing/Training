@@ -113,6 +113,36 @@
     <p class="permnote hide" id="permNote"></p>
     <div class="stat" id="stats" data-perm="view_dashboard"></div>
 
+    <div data-perm="view_dashboard" id="reportsBlk">
+    <h3>Reports</h3>
+    <p class="mut" style="margin:-4px 0 12px;font-size:14px">Pick a report and a date range, then download it as Excel (.xlsx) or PDF.</p>
+    <form id="repForm" class="ag repf" onsubmit="return false">
+      <label class="f">Report<select id="repKind">
+        <option value="bookings">Bookings (all details)</option>
+        <option value="attendance">Attendance by company</option>
+        <option value="sessions">Sessions &amp; seat utilisation</option>
+        <option value="trainers">Trainer workload</option>
+        <option value="certs">Certificates issued</option>
+        <option value="dedicated">Dedicated training requests</option>
+      </select></label>
+      <label class="f">Period<select id="repQuick">
+        <option value="all">All time</option>
+        <option value="month">This month</option>
+        <option value="last">Last month</option>
+        <option value="7p">Last 7 days</option>
+        <option value="30p">Last 30 days</option>
+        <option value="7n">Next 7 days</option>
+        <option value="30n">Next 30 days</option>
+        <option value="custom">Custom dates</option>
+      </select></label>
+      <label class="f">From<input type="date" id="repFrom"></label>
+      <label class="f">To<input type="date" id="repTo"></label>
+      <div class="acts repbtns"><button class="btn pri" type="button" id="repXlsx">Download Excel (.xlsx)</button><button class="btn" type="button" id="repPdf">Download PDF</button></div>
+    </form>
+    <p class="amsg" id="repMsg" role="status"></p>
+    <div id="repPrev"></div>
+    </div>
+
     <div data-perm="manage_users" class="hide" id="teamBlk">
     <h3>Team &amp; roles</h3>
     <p class="mut" style="margin:-4px 0 12px;font-size:14px">Leadrat team members sign up at <a href="/team/signup" target="_blank" rel="noopener">/team/signup</a> with their @leadrat.com email and mobile number. New accounts are approved and start as <b>Trainer</b>; change a role here any time. Changes apply at once.</p>
@@ -170,7 +200,7 @@
     <div id="aReq"></div>
 
     <h3>Client accounts — attendance &amp; certificates</h3>
-    <div class="tools"><input id="aSearch" type="search" placeholder="Search company, contact, email, booking ID…" aria-label="Search accounts"><button class="btn" id="csvBtn" type="button">Copy bookings as CSV</button></div>
+    <div class="tools"><input id="aSearch" type="search" placeholder="Search company, contact, email, booking ID…" aria-label="Search accounts"><span id="accFilt"></span><button class="btn" id="csvBtn" type="button">Copy bookings as CSV</button></div>
     <div id="accounts"></div>
     <p class="amsg" id="bMsg" role="status"></p>
 
