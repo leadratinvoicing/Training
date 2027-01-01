@@ -1,5 +1,6 @@
 import { getCore } from './_lib/store.js';
 
+const QUOTA_MSG = "The booking system has reached today's database limit. It resets at 1:30 PM IST; please try again then.";
 const FNS = ['api_state', 'api_login', 'api_session', 'api_staff_signup', 'api_staff_login', 'api_book', 'api_admin', 'api_doc', 'api_email'];
 
 /** Client IP as Vercel reports it (first x-forwarded-for entry). */
@@ -27,6 +28,9 @@ export default async function handler(req, res) {
     const result = await core[body.fn](...args);
     res.status(200).json({ ok: true, result });
   } catch (err) {
-    res.status(200).json({ ok: false, error: String((err && err.message) || err) });
+    let error = String((err && err.message) || err);
+    // Firestore's daily free quota is used up: say so plainly instead of the raw gRPC error.
+    if (/RESOURCE_EXHAUSTED|Quota exceeded/i.test(error)) error = QUOTA_MSG;
+    res.status(200).json({ ok: false, error });
   }
 }

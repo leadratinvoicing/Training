@@ -62,7 +62,7 @@ export default function TeamSignupPage() {
       if (ex.mobile) phone.setError(ex.mobile);
       setMsg((r && r.msg) || '');
     } catch (x) {
-      setMsg('Could not reach the server. Try again.');
+      setMsg(x && /database limit/.test(x.message || '') ? x.message : 'Could not reach the server. Try again.');
     } finally { setBusy(false); }
   }
 

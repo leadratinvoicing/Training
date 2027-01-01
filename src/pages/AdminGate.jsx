@@ -9,6 +9,7 @@ const toLogin = () => location.replace('/admin/login?next=' + encodeURIComponent
 /** "/admin": only opens with a valid trainer session; otherwise sends the visitor to the sign-in page. */
 export default function AdminGate() {
   const [state, setState] = useState('checking');
+  const [msg, setMsg] = useState('');
 
   useEffect(() => {
     document.title = 'Trainer admin · Leadrat Training';
@@ -16,7 +17,7 @@ export default function AdminGate() {
     if (!s) return toLogin();
     api('api_session', s.token).then(
       (r) => { if (r && r.ok) setState('ok'); else { clearSession(); toLogin(); } },
-      (x) => setState(x && x.message === 'Storage not connected' ? 'nostore' : 'error')
+      (x) => { setMsg((x && /database limit/.test(x.message || '') && x.message) || ''); setState(x && x.message === 'Storage not connected' ? 'nostore' : 'error'); }
     );
   }, []);
 
@@ -28,7 +29,7 @@ export default function AdminGate() {
         {state === 'nostore' && <p className="err">Storage not connected. Add FIREBASE_SERVICE_ACCOUNT in Vercel, then redeploy.</p>}
         {state === 'error' && (
           <>
-            <p className="err">Could not reach the server.</p>
+            <p className="err">{msg || 'Could not reach the server.'}</p>
             <div className="btns nf-btns"><button className="btn pri" onClick={() => location.reload()}>Try again</button></div>
           </>
         )}

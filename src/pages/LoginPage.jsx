@@ -57,7 +57,7 @@ export default function LoginPage() {
       input.current?.focus();
     } catch (x) {
       const m = x && x.message;
-      setErr(m && /not set up|Storage not connected/.test(m) ? m : 'Could not reach the server. Try again.');
+      setErr(m && /not set up|Storage not connected|database limit/.test(m) ? m : 'Could not reach the server. Try again.');
     } finally {
       setBusy(false);
     }
