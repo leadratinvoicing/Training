@@ -423,7 +423,7 @@ export function createCore(store) {
     const cs = cleanSub(sub);
     const mine = validTok(token) ? account(D, token) : null;
     if (mine) withTenant(mine, cs ? { subdomain: cs } : mine.profile);
-    const out = { sessions: D.sessions.map((s) => sessOut(s, s.track === 'admin' ? slotPart(D, s.id) : '')), seats, config: { academyUrl: D.settings.academyUrl || '', help: helpOf(D) }, docs, mine, admin };
+    const out = { sessions: D.sessions.map((s) => { const o = sessOut(s, s.track === 'admin' ? slotPart(D, s.id) : ''); if (admin && s.link) o.link = s.link; return o; }), seats, config: { academyUrl: D.settings.academyUrl || '', help: helpOf(D) }, docs, mine, admin };
     if (me) out.me = me;
     if (admin) {
       const toks = {};
@@ -606,11 +606,15 @@ export function createCore(store) {
       switch (action) {
         case 'saveSession': {
           const d = p.data || {}, id = String(p.id || '');
-          if (!/^\d{4}-\d{2}-\d{2}-[a-z0-9]+-\d{4}$/.test(id)) return { error: 'Invalid session.' };
+          // date-track-HHMM, plus an optional suffix for an extra slot at the same time as another one.
+          if (!/^\d{4}-\d{2}-\d{2}-[a-z0-9]+-\d{4}(-[a-z0-9]{2,8})?$/.test(id)) return { error: 'Invalid session.' };
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(String(d.date)) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(d.time))) return { error: 'Pick a valid date and start time.' };
+          const rawLink = String(d.link || '').trim(), link = teamsLink(rawLink);
+          if (rawLink && !link) return { error: 'Paste a Microsoft Teams meeting link (it starts with https://teams.microsoft.com/ or https://teams.live.com/).' };
           if (find(D.sessions, 'id', id)) return { error: 'Session already exists.' };
           const tr = SESSION_TRACKS.includes(d.track) ? d.track : 'p1';
           const lang = POOL.includes(tr) && LANGS.includes(d.lang) ? d.lang : '';
-          D.sessions.push({ id, track: tr, date: String(d.date), time: String(d.time), dur: tr === 'user' || tr === 'admin' ? DUR[tr] : (+d.dur || DUR[tr] || 60), cap: Math.max(1, Math.min(60, +d.cap || 1)), trainer: String(d.trainer || '').slice(0, 60), lang, status: 'open', created: Date.now() });
+          D.sessions.push({ id, track: tr, date: String(d.date), time: String(d.time), dur: tr === 'user' || tr === 'admin' ? DUR[tr] : (+d.dur || DUR[tr] || 60), cap: Math.max(1, Math.min(60, +d.cap || 1)), trainer: String(d.trainer || '').slice(0, 60), link, lang, status: 'open', extra: 1, created: Date.now() });
           break;
         }
         case 'updateSession': {
@@ -658,12 +662,14 @@ export function createCore(store) {
           // Trainer and Teams meeting link for a booking's slot: saved on the session, so every company
           // booked into that slot (and later bookings) gets the same trainer and link. A dedicated
           // training has no shared slot, so it is saved on that booking only.
-          const b = find(D.bookings, 'bid', p.bid); if (!b) return { error: 'Booking not found.' };
+          const b = p.sid ? null : find(D.bookings, 'bid', p.bid);
+          if (!p.sid && !b) return { error: 'Booking not found.' };
+          if (p.sid && !find(D.sessions, 'id', p.sid)) return { error: 'Session not found.' };
           const trainer = String(p.trainer || '').trim().replace(/\s+/g, ' ').slice(0, 60);
           const raw = String(p.link || '').trim();
           const link = teamsLink(raw);
           if (raw && !link) return { error: 'Paste a Microsoft Teams meeting link (it starts with https://teams.microsoft.com/ or https://teams.live.com/).' };
-          const s = b.sid ? find(D.sessions, 'id', b.sid) : null;
+          const s = p.sid ? find(D.sessions, 'id', p.sid) : b.sid ? find(D.sessions, 'id', b.sid) : null;
           if (s) {
             Object.assign(s, { trainer, link });
             D.bookings.forEach((x) => { if (x.sid === s.id && x.status !== 'cancelled') Object.assign(x, { trainer, link }); });

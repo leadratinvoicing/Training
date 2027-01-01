@@ -175,7 +175,8 @@
     <p class="amsg" id="bMsg" role="status"></p>
 
     <div data-perm="manage_sessions">
-    <h3>Create training sessions</h3>
+    <h3>Add extra training slots</h3>
+    <p class="mut" style="margin:-4px 0 12px;font-size:14px">The 4 standard weekday slots (11:00 AM and 4:30 PM, Admin and User) are created automatically. Add as many extra slots as trainers are free for: any date (weekends too), any time, even at the same time as another slot. Or use <b>+ Add slot</b> on a day in the seat map below.</p>
     <form id="cForm" class="ag">
       <label class="f">Training<select id="cTrack"></select></label>
       <label class="f hide" id="cLangW">Language (pool training)<select id="cLang"></select></label>
@@ -183,10 +184,11 @@
       <label class="f">Start (IST)<input type="time" id="cTime" value="11:00" required></label>
       <label class="f">Duration (min)<input type="number" id="cDur" value="90" min="15" max="480" step="15" required></label>
       <label class="f">Seats (capacity)<input type="number" id="cCap" value="10" min="1" max="60" required></label>
-      <label class="f">Trainer<input type="text" id="cTrainer" placeholder="Trainer name" maxlength="60"></label>
+      <label class="f">Trainer<input type="text" id="cTrainer" placeholder="Trainer name" maxlength="60" list="trainerList"></label>
+      <label class="f">Teams meeting link (optional)<input type="url" id="cLink" maxlength="1500" placeholder="https://teams.microsoft.com/l/meetup-join/…"></label>
       <label class="f">Repeat for (days)<input type="number" id="cRep" value="1" min="1" max="30"></label>
-      <label class="chk"><input type="checkbox" id="cWk" checked> Skip weekends</label>
-      <button class="btn pri" type="submit">Create session</button>
+      <label class="chk"><input type="checkbox" id="cWk"> Skip weekends when repeating</label>
+      <button class="btn pri" type="submit">Add slot</button>
     </form>
     <p class="amsg" id="cMsg" role="status"></p>
     </div>
@@ -194,6 +196,7 @@
     <h3>Sessions &amp; seat map</h3>
     <div class="tools"><label class="f" style="flex:0 1 220px">Show<select id="sRange"><option value="7">Next 7 days</option><option value="30">Next 30 days</option><option value="all">All upcoming</option><option value="past">Past sessions</option></select></label><label class="f" style="flex:0 1 260px">Training<select id="sTrack"><option value="">All trainings</option></select></label></div>
     <div id="aSessions"></div>
+    <datalist id="trainerList"></datalist>
     </div>
   </div>
 </section>

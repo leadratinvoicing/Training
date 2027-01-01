@@ -541,11 +541,12 @@ function rAdmin(){
  const ss=list().filter(s=>(!ft||s.track===ft||(s.track==='admin'&&s.part===ft))&&(rg==='past'?isPast(s):!isPast(s)&&s.date<=lim)).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
  let h='',cur='';
  for(const s of ss){
-  if(s.date!==cur){cur=s.date;h+=`<div class="dhdr">${esc(fDate(s.date))}</div>`}
+  if(s.date!==cur){cur=s.date;h+=`<div class="dhdr"><span>${esc(fDate(s.date))}</span>${rg==='past'?'':`<button class="btn sm" type="button" data-addday="${esc(s.date)}" aria-expanded="${addDay===s.date}">+ Add slot</button>`}</div>`;if(addDay===s.date)h+=addForm(s.date)}
   const tk=taken(s.id),n=(+s.cap||0)-left(s),pct=s.cap?Math.round(n/s.cap*100):0,open=openSeatsOf.has(s.id);
-  h+=`<div class="srow" data-s="${esc(s.id)}"><div class="srow-h"><div><b>${esc(range(s))}</b> · ${esc(sName(s))}${s.status==='closed'?'<span class="closed">Closed</span>':''}<div class="mut" style="font-size:14px">${s.trainer?'Trainer '+esc(s.trainer):'No trainer set'}</div></div>
+  h+=`<div class="srow" data-s="${esc(s.id)}"><div class="srow-h"><div><b>${esc(range(s))}</b> · ${esc(sName(s))}${s.status==='closed'?'<span class="closed">Closed</span>':''}<div class="mut" style="font-size:14px">${s.trainer?'Trainer '+esc(s.trainer):'No trainer set'}${s.link?' · <a href="'+esc(s.link)+'" target="_blank" rel="noopener">Teams link</a>':''} · <button class="linkbtn slotlnk" type="button" data-a="slot" aria-expanded="${slotEdit===s.id}">${s.trainer||s.link?'Change':'Set trainer &amp; Teams link'}</button></div></div>
   <div><span style="font-size:14px"><b>${n}</b> of ${esc(s.cap)} booked</span><div class="meter"><i style="width:${pct}%"></i></div></div>
   <div class="acts"><label class="mut" style="font-size:13px;font-weight:600">Cap <input type="number" min="1" max="60" value="${esc(s.cap)}" data-cap aria-label="Capacity"></label><button class="btn sm" data-a="seats" aria-expanded="${open}">${open?'Hide seats':'Seats'}</button><button class="btn sm" data-a="toggle">${s.status==='closed'?'Reopen':'Close'}</button>${tk.size?'':'<button class="btn sm" data-a="del">Delete</button>'}</div></div>`;
+  if(slotEdit===s.id)h+=sessSlotForm(s);
   if(open){let d='';for(let k=1;k<=(+s.cap||0);k++){const st=tk.get(k),b=st&&bm.get(st.bid);
    d+=st?`<div class="sd bk"><b>${lbl(k)} · ${esc(b?b.company:'Booked')}</b><span class="mut">${b?esc(b.contact)+' · '+esc(b.email)+(b.lang?' · '+esc(b.lang):''):''}</span><span class="mut">${esc(st.bid)}</span><button class="btn sm" data-rel="${k}">Release seat</button></div>`:`<div class="sd"><b>${lbl(k)}</b><span class="mut">Available</span></div>`}
    h+=`<div class="sdet">${d}</div>`}
@@ -553,6 +554,33 @@ function rAdmin(){
  }
  $('#aSessions').innerHTML=h||'<div class="empty">No sessions in this range.</div>';
 }
+/* Extra slots: added from the seat map (per day) or the "Add extra training slots" form. */
+let addDay=null,slotEdit=null;
+const trainerOpts=cur=>'<option value="">Not assigned</option>'+[...new Set([...(team.trainers||[]),...(cur?[cur]:[])])].sort((x,y)=>x.localeCompare(y)).map(n=>`<option ${n===cur?'selected':''}>${esc(n)}</option>`).join('');
+function addForm(d){
+ return `<form class="xadd" data-xadd="${esc(d)}"><b class="xadd-h">Extra slot on ${esc(fDate(d))}</b><label class="f">Training<select name="track">${$('#cTrack').innerHTML}</select></label><label class="f">Start (IST)<input type="time" name="time" required></label><label class="f">Minutes<input type="number" name="dur" value="60" min="15" max="480" step="15" title="Admin and User Training slots use their standard length"></label><label class="f">Language (pool only)<select name="lang">${$('#cLang').innerHTML}</select></label><label class="f">Seats<input type="number" name="cap" value="10" min="1" max="60" required></label><label class="f">Trainer<select name="trainer">${trainerOpts('')}</select></label><label class="f xwide">Teams meeting link (optional)<input type="url" name="link" maxlength="1500" placeholder="https://teams.microsoft.com/l/meetup-join/…"></label><div class="acts"><button class="btn sm pri" type="submit">Add slot</button><button class="btn sm" type="button" data-addx>Cancel</button></div></form>`;
+}
+function sessSlotForm(s){
+ return `<form class="slotf" data-sslot="${esc(s.id)}"><label class="f">Assign trainer<select name="trainer">${trainerOpts(s.trainer||'')}</select></label><label class="f">Teams meeting link<input name="link" type="url" maxlength="1500" placeholder="https://teams.microsoft.com/l/meetup-join/…" value="${esc(s.link||'')}"></label><div class="acts"><button class="btn sm pri" type="submit">Save</button><button class="btn sm" type="button" data-a="slotx">Close</button></div></form>`;
+}
+/** A new session id; a second slot at the same date, training and time gets a short suffix. */
+function newSid(d,tr,t){const base=`${d}-${tr}-${t.replace(':','')}`;if(!sessions.has(base))return base;let id;do{id=base+'-x'+Math.random().toString(36).slice(2,6)}while(sessions.has(id));return id}
+async function addSlot(d,tr,t,dur,cap,trainer,lang,link){
+ const id=newSid(d,tr,t);await db.doc('sessions/'+id).set({track:tr,date:d,time:t,dur:tr==='user'||tr==='admin'?T(tr).dur:dur,cap,trainer,lang,link,status:'open',created:Date.now()});return id;
+}
+$('#aSessions').addEventListener('click',e=>{const b=e.target.closest('[data-addday]');if(b){addDay=addDay===b.dataset.addday?null:b.dataset.addday;rAdmin();const f=$('.xadd input[name=time]');if(f)f.focus();return}
+ if(e.target.closest('[data-addx]')){addDay=null;rAdmin()}});
+$('#aSessions').addEventListener('submit',async e=>{
+ const xf=e.target.closest('[data-xadd]'),sf=e.target.closest('[data-sslot]');if(!xf&&!sf)return;e.preventDefault();if(!db)return;
+ const d=Object.fromEntries(new FormData(e.target)),m=$('#cMsg');m.textContent='Saving…';
+ try{
+  if(xf){const tr=d.track,lang=isPool(tr)?(LANGS.includes(d.lang)?d.lang:'English'):'';
+   await addSlot(xf.dataset.xadd,tr,d.time,+d.dur||60,Math.max(1,Math.min(60,+d.cap||1)),d.trainer||'',lang,d.link||'');
+   document.activeElement?.blur();addDay=null;m.textContent=`Extra slot added: ${fDate(xf.dataset.xadd)} · ${fTime(d.time)} · ${T(tr).name}. Clients can book it now.`;rAdmin();return}
+  const r=await db.admin('slotInfo',{sid:sf.dataset.sslot,trainer:d.trainer,link:d.link});document.activeElement?.blur();
+  if(r&&r.error){m.textContent=r.error;return}slotEdit=null;m.textContent=`Saved${d.trainer?': trainer '+d.trainer:''}${d.link?', Teams link added':''}.${r&&r.shared>0?' Applied to '+r.shared+' booking'+(r.shared===1?'':'s')+' in this slot.':''}`;rAdmin();
+ }catch(err){m.textContent=err?.message||'Could not save.'}
+});
 function rAccounts(){
  const q=$('#aSearch').value.trim().toLowerCase();
  const rows=accounts.filter(a=>{if(!q)return true;const p=a.profile||{};return [p.company,p.subdomain,p.mobile,p.contact,p.email,p.lang,...Object.keys(a.items||{})].join(' ').toLowerCase().includes(q)}).sort((a,b)=>String(a.profile?.company||'').localeCompare(String(b.profile?.company||'')));
@@ -606,6 +634,7 @@ function applyPerms(){
  const me=team.me;if(!me)return;
  document.querySelectorAll('#admin [data-perm]').forEach(el=>el.classList.toggle('hide',!meCan(el.dataset.perm)));
  const adm=$('#admin');Object.keys(PERM_SHORT).forEach(p=>adm.classList.toggle('np-'+p,!meCan(p)));
+ $('#trainerList').innerHTML=(team.trainers||[]).map(n=>`<option value="${esc(n)}"></option>`).join('');
  const w=$('#whoAmI');w.innerHTML=`<b>${esc(me.kind==='staff'?me.name:'Super Admin')}</b><small>${esc(me.kind==='staff'?me.role:'master password')}</small>`;w.classList.remove('hide');
 }
 function rTeam(){
@@ -761,6 +790,8 @@ $('#aSessions').addEventListener('click',async e=>{
  const ab=e.target.closest('[data-a]'),a=ab?.dataset.a,rel=e.target.closest('[data-rel]');
  try{
   if(a==='seats'){openSeatsOf.has(s.id)?openSeatsOf.delete(s.id):openSeatsOf.add(s.id);rAdmin()}
+  if(a==='slot'){slotEdit=slotEdit===s.id?null:s.id;rAdmin()}
+  if(a==='slotx'){slotEdit=null;rAdmin()}
   if(a==='toggle')await db.doc('sessions/'+s.id).update({status:s.status==='closed'?'open':'closed'});
   if(a==='del'){if(!arm(ab,'Confirm delete?'))return;await db.doc('sessions/'+s.id).delete()}
   if(rel){if(!arm(rel,'Confirm release?'))return;const n=+rel.dataset.rel,st=taken(s.id).get(n);
@@ -777,14 +808,13 @@ $('#aSessions').addEventListener('change',async e=>{
 });
 $('#cForm').addEventListener('submit',async e=>{
  e.preventDefault();if(!db)return;
- const tr=$('#cTrack').value,d0=$('#cDate').value,t=$('#cTime').value,dur=tr==='user'||tr==='admin'?T(tr).dur:+$('#cDur').value,lang=isPool(tr)?$('#cLang').value:'',cap=+$('#cCap').value,trainer=$('#cTrainer').value.trim(),rep=Math.max(1,Math.min(30,+$('#cRep').value||1)),wk=$('#cWk').checked;
+ const tr=$('#cTrack').value,d0=$('#cDate').value,t=$('#cTime').value,dur=tr==='user'||tr==='admin'?T(tr).dur:+$('#cDur').value,lang=isPool(tr)?$('#cLang').value:'',cap=+$('#cCap').value,trainer=$('#cTrainer').value.trim(),link=$('#cLink').value.trim(),rep=Math.max(1,Math.min(30,+$('#cRep').value||1)),wk=$('#cWk').checked;
  if(!d0||!t||!cap){$('#cMsg').textContent='Fill date, time and capacity.';return}
- let made=0,skip=0,d=d0,i=0;$('#cMsg').textContent='Creating…';
- try{while(made+skip<rep&&i<rep*3){const dw=pd(d).getDay();if(!(wk&&(dw===0||dw===6))){const id=`${d}-${tr}-${t.replace(':','')}`;
-   if(sessions.has(id))skip++;else{await db.doc('sessions/'+id).set({track:tr,date:d,time:t,dur,cap,trainer,lang,status:'open',created:Date.now()});made++}}
+ let made=0,par=0,d=d0,i=0;$('#cMsg').textContent='Adding…';
+ try{while(made<rep&&i<rep*3){const dw=pd(d).getDay();if(!(wk&&(dw===0||dw===6))){const id=await addSlot(d,tr,t,dur,cap,trainer,lang,link);if(id.includes('-x'))par++;made++}
    d=addD(d,1);i++}
-  $('#cMsg').textContent=`Created ${made} session${made===1?'':'s'}${skip?`, skipped ${skip} that already existed`:''}.`}
- catch(err){$('#cMsg').textContent=err?.code==='invalid_argument'?'Only editors can create sessions.':'Could not create: '+(err?.message||'error')}
+  $('#cMsg').textContent=`Added ${made} slot${made===1?'':'s'}${par?` (${par} alongside an existing slot at the same time)`:''}. Clients can book ${made===1?'it':'them'} now.`;$('#cLink').value=''}
+ catch(err){$('#cMsg').textContent='Could not add: '+(err?.message||'error')}
 });
 
 /* ---------- data ---------- */

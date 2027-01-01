@@ -605,3 +605,14 @@ input[type=password]::-ms-reveal,input[type=password]::-ms-clear{display:none}
 .slotf select,.slotf input{min-height:38px;font-size:13px}
 @media(max-width:760px){.slotf{grid-template-columns:1fr}}
 .btn.join{justify-self:stretch;text-align:center}
+/* Seat map: add an extra slot on a day, set trainer + Teams link per slot */
+.dhdr{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.dhdr .btn.sm{min-height:30px;font-size:12px}
+.xadd{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:end;padding:12px;margin:0 0 10px;border-radius:12px;border:1.5px dashed var(--brand);background:var(--card)}
+.xadd-h{grid-column:1/-1;font-size:14px}
+.xadd .xwide{grid-column:span 2}
+.xadd .f{font-size:12px}
+.xadd select,.xadd input{min-height:38px;font-size:13px}
+.srow .slotf{margin-top:10px}
+.slotlnk{min-height:0;padding:0;font-size:13px}
+@media(max-width:760px){.xadd .xwide{grid-column:1/-1}}
