@@ -1,6 +1,7 @@
 /* eslint-disable */
 // Page logic: renders the schedule, seat map, bookings, certificates and trainer admin.
 import { LOGO_SRC } from '../assets/logo.js';
+import { xlsxBlob } from './xlsx.js';
 
 export function startApp() {
 {
@@ -534,7 +535,8 @@ function rAdmin(){
  const up=list().filter(s=>!isPast(s)),bk=allBookings();
  const seatsUp=up.reduce((a,s)=>a+(+s.cap||0),0),bookedUp=up.reduce((a,s)=>a+((+s.cap||0)-left(s)),0);
  const certN=accounts.reduce((a,x)=>a+Object.values(x.certs||{}).filter(c=>c&&c.status!=='revoked').length,0);
- $('#stats').innerHTML=[[accounts.length,'Client accounts'],[`${bookedUp} / ${seatsUp}`,'Upcoming seats booked'],[bk.filter(b=>b.status==='attended').length,'Sessions attended'],[bk.filter(b=>b.status==='noshow').length,'No-shows'],[certN,'Certificates issued']].map(([a,b])=>`<div><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join('');
+ $('#stats').innerHTML=[[accounts.length,'Client accounts'],[`${bookedUp} / ${seatsUp}`,'Upcoming seats booked'],[bk.filter(b=>b.status==='attended').length,'Sessions attended'],[bk.filter(b=>b.status==='noshow').length,'No-shows'],[certN,'Certificates issued']].map(([a,b],i)=>{const g=['accounts','seats','attended','noshow','cert'][i];return `<button type="button" class="stile" data-go="${g}" title="Open ${esc(b.toLowerCase())}"><b>${esc(a)}</b><span>${esc(b)} <i aria-hidden="true">→</i></span></button>`}).join('');
+ if(!document.activeElement||!document.activeElement.closest('#repForm'))rRepPrev();
  if(document.activeElement!==$('#acUrl'))$('#acUrl').value=cfg.academyUrl||'';
  rAccounts();rADocs();rAReq();rAHelp();
  const rg=$('#sRange').value,ft=$('#sTrack').value,bm=byBid(),lim=rg==='7'?addD(today(),7):rg==='30'?addD(today(),30):'9999';
@@ -583,7 +585,8 @@ $('#aSessions').addEventListener('submit',async e=>{
 });
 function rAccounts(){
  const q=$('#aSearch').value.trim().toLowerCase();
- const rows=accounts.filter(a=>{if(!q)return true;const p=a.profile||{};return [p.company,p.subdomain,p.mobile,p.contact,p.email,p.lang,...Object.keys(a.items||{})].join(' ').toLowerCase().includes(q)}).sort((a,b)=>String(a.profile?.company||'').localeCompare(String(b.profile?.company||'')));
+ $('#accFilt').innerHTML=accFilter?`<span class="fchip">Showing: ${esc(ACC_FILT[accFilter])} <button type="button" class="linkbtn" data-clearf aria-label="Clear filter">✕</button></span>`:'';
+ const rows=accounts.filter(a=>{if(accFilter&&!accMatch(a))return false;if(!q)return true;const p=a.profile||{};return [p.company,p.subdomain,p.mobile,p.contact,p.email,p.lang,...Object.keys(a.items||{})].join(' ').toLowerCase().includes(q)}).sort((a,b)=>String(a.profile?.company||'').localeCompare(String(b.profile?.company||'')));
  $('#accounts').innerHTML=rows.map(a=>{const p=a.profile||{},its=Object.values(a.items||{}).filter(b=>b&&b.bid).sort((x,y)=>(x.date+x.time).localeCompare(y.date+y.time)),open=openAcc.has(a.uid);
   const badges=TRACKS.filter(t=>!t.pool&&(!t.ded||its.some(b=>b.track===t.id))).map(t=>{const st=trackState(t.id,its);return `<span class="badge ${{pend:'b-pend',sch:'b-sch',done:'b-done',miss:'b-miss',req:'b-cp'}[st.k]}" title="${esc(t.name)}: ${esc(st.label)}">${esc(t.short)}</span>`}).join('');
   const certs=Object.values(a.certs||{}).filter(c=>c&&c.cid&&c.status!=='revoked');
@@ -592,7 +595,7 @@ function rAccounts(){
   ${open?`<div class="acc-b">${its.map(b=>`<div class="brow" data-b="${esc(b.bid)}"><div><b>${esc(T(b.track).name)}</b> · ${esc(b.bid)}<div class="mut">${b.date?esc(fDate(b.date))+' · '+esc(fTime(b.time)):'Dedicated request · '+esc(b.people)+' attendees · '+esc(b.status)} · Seats ${esc((b.seats||[]).map(lbl).join(', ')||'—')}${b.lang?' · Language: '+esc(b.lang):''}${b.trainees?' · '+esc(b.trainees):''}${b.trainer?' · Trainer: '+esc(b.trainer):''}</div></div><div><span class="badge ${{confirmed:'b-sch',attended:'b-done',noshow:'b-miss',cancelled:'b-pend'}[b.status]||'b-pend'}">${esc({confirmed:'Scheduled',attended:'Attended',noshow:'No-show',cancelled:'Cancelled'}[b.status]||b.status)}</span></div><div class="acts">${b.status!=='attended'?'<button class="btn sm" data-a="att">Mark attended</button>':''}${b.status!=='noshow'?'<button class="btn sm" data-a="ns">Mark no-show</button>':''}${b.status==='confirmed'?`<button class="btn sm" data-a="move" aria-expanded="${moveOpen===b.bid}">Reschedule</button><button class="btn sm" data-a="cancel">Cancel</button>`:''}</div>${b.status==='confirmed'&&b.date?slotForm(b):''}${moveOpen===b.bid?moveForm(b):''}</div>`).join('')||'<span class="mut">No bookings.</span>'}
    ${certs.map(c=>`<div class="brow" data-c="${esc(c.cid)}"><div><b>${esc(PROG[c.program]||c.program)} certificate</b> · ${esc(c.cid)}<div class="mut">${esc(c.name)} · issued ${esc(fDate(c.issued))}</div></div><div><span class="badge b-cd">Issued</span></div><div class="acts"><button class="btn sm" data-a="revoke">Revoke</button></div></div>`).join('')}
    <form class="issue" data-issue><label class="f">Certificate for<select name="prog"><option value="admin">Admin Training</option><option value="user">User Training</option></select></label><label class="f">Name on certificate<input name="name" required maxlength="80" value="${esc(p.contact||'')}"></label><label class="f">Issue date<input name="date" type="date" required value="${today()}"></label><button class="btn pri" type="submit">Mark certified &amp; issue</button></form>
-  </div>`:''}</div>`}).join('')||'<div class="empty">No client accounts yet. They appear when a client makes their first booking.</div>';
+  </div>`:''}</div>`}).join('')||(accFilter||q?'<div class="empty">No client accounts match. <button type="button" class="linkbtn" data-clearf>Show all accounts</button></div>':'<div class="empty">No client accounts yet. They appear when a client makes their first booking.</div>');
 }
 /* Trainer and Teams meeting link for the booking's slot (shared by every company booked into that slot). */
 function slotForm(b){
@@ -678,6 +681,79 @@ $('#teamBlk').addEventListener('change',e=>{const sel=e.target.closest('[data-ro
 $('#tRoles').addEventListener('click',async e=>{const b=e.target.closest('[data-rdel]');if(!b||!db)return;if(!arm(b,'Sure?'))return;teamAct('roleDelete',{id:b.dataset.rdel},'Role deleted.',$('#rMsg'))});
 $('#roleForm').addEventListener('submit',async e=>{e.preventDefault();if(!db)return;const name=$('#rName').value.trim();if(!name){$('#rMsg').textContent='Give the role a name.';return}
  const r=await teamAct('roleSave',{name,perms:['view_dashboard']},`Role “${name}” added. Tick its permissions in the table.`,$('#rMsg'));if(r&&r.ok)$('#rName').value=''});
+/* ---------- Reports (Excel .xlsx and PDF) ---------- */
+const REP_TITLE={bookings:'Bookings',attendance:'Attendance by company',sessions:'Sessions & seat utilisation',trainers:'Trainer workload',certs:'Certificates issued',dedicated:'Dedicated training requests'};
+const ST_LABEL={confirmed:'Scheduled',attended:'Attended',noshow:'No-show',cancelled:'Cancelled',requested:'Requested',declined:'Declined'};
+function repRange(){
+ const q=$('#repQuick').value,t=today(),first=t.slice(0,8)+'01';
+ const lastFirst=(()=>{const d=pd(first);d.setMonth(d.getMonth()-1);return ymd(d)})();
+ const r={all:['',''],month:[first,addD((()=>{const d=pd(first);d.setMonth(d.getMonth()+1);return ymd(d)})(),-1)],last:[lastFirst,addD(first,-1)],'7p':[addD(t,-7),t],'30p':[addD(t,-30),t],'7n':[t,addD(t,7)],'30n':[t,addD(t,30)]}[q];
+ if(r){$('#repFrom').value=r[0];$('#repTo').value=r[1]}
+ return [$('#repFrom').value,$('#repTo').value];
+}
+const inR=(d,[f,t])=>!!d&&(!f||d>=f)&&(!t||d<=t);
+const hrs=m=>Math.round((+m||0)/6)/10;
+function buildReport(kind){
+ const rg=repRange(),bk=allBookings(),when=b=>b.date||(b.at?ymd(new Date(+b.at)):'');
+ if(kind==='bookings'){const rows=bk.filter(b=>!T(b.track).ded&&inR(b.date,rg)).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
+  return {cols:['Booking ID','Company','Subdomain','Contact','Email','Mobile','Training','Date','Start (IST)','Minutes','Seats','No. of seats','Language','Trainer','Teams link','Status','Booked on'],
+   rows:rows.map(b=>[b.bid,b.company||'',b.subdomain?b.subdomain+'.leadrat.com':'',b.contact||'',b.email||'',b.mobile||'',T(b.track).name,b.date,fTime(b.time),+b.dur||0,(b.seats||[]).map(lbl).join(', '),(b.seats||[]).length,b.lang||'',b.trainer||'',b.link?'Yes':'No',ST_LABEL[b.status]||b.status,b.at?ymd(new Date(+b.at)):''])}}
+ if(kind==='attendance'){const by=new Map();
+  for(const b of bk){if(!inR(when(b),rg))continue;const k=b.company||'Unnamed client';const r=by.get(k)||{sub:b.subdomain||'',n:0,att:0,ns:0,up:0,can:0,ded:0};r.n++;
+   if(T(b.track).ded)r.ded++;else if(b.status==='attended')r.att++;else if(b.status==='noshow')r.ns++;else if(b.status==='cancelled')r.can++;else if(b.status==='confirmed')r.up++;by.set(k,r)}
+  const certsBy=new Map();for(const a of accounts)for(const c of Object.values(a.certs||{}))if(c&&c.status!=='revoked'&&inR(c.issued,rg)){const k=a.profile?.company||'Unnamed client';certsBy.set(k,(certsBy.get(k)||0)+1)}
+  return {cols:['Company','Subdomain','Bookings','Attended','No-shows','Scheduled','Cancelled','Dedicated requests','Attendance %','Certificates'],
+   rows:[...by.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([k,r])=>{const done=r.att+r.ns;return [k,r.sub?r.sub+'.leadrat.com':'',r.n,r.att,r.ns,r.up,r.can,r.ded,done?Math.round(r.att/done*100):'',certsBy.get(k)||0]})}}
+ if(kind==='sessions'){const ss=list().filter(s=>inR(s.date,rg)).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
+  return {cols:['Date','Start (IST)','End (IST)','Training','Language','Trainer','Teams link','Capacity','Booked','Free','Fill %','Status'],
+   rows:ss.map(s=>{const n=(+s.cap||0)-left(s);return [s.date,fTime(s.time),fTime(endT(s.time,s.dur)),sName(s),s.lang||'',s.trainer||'',s.link?'Yes':'No',+s.cap||0,n,left(s),s.cap?Math.round(n/s.cap*100):0,s.status==='closed'?'Closed':isPast(s)?'Finished':'Open']})}}
+ if(kind==='trainers'){const by=new Map(),ss=list().filter(s=>inR(s.date,rg));
+  for(const s of ss){const n=(+s.cap||0)-left(s);if(!n&&!s.trainer)continue;const k=s.trainer||'Not assigned';const r=by.get(k)||{s:0,seats:0,min:0,att:0,ns:0};r.s++;r.seats+=n;r.min+=+s.dur||0;by.set(k,r)}
+  for(const b of bk){if(!b.date||!inR(b.date,rg))continue;const k=b.trainer||'Not assigned';const r=by.get(k)||{s:0,seats:0,min:0,att:0,ns:0};if(b.status==='attended')r.att++;if(b.status==='noshow')r.ns++;by.set(k,r)}
+  return {cols:['Trainer','Sessions','Seats booked','Training hours','Bookings attended','No-shows'],rows:[...by.entries()].sort((a,b)=>b[1].s-a[1].s).map(([k,r])=>[k,r.s,r.seats,hrs(r.min),r.att,r.ns])}}
+ if(kind==='certs'){const rows=[];for(const a of accounts)for(const c of Object.values(a.certs||{}))if(c&&c.cid&&inR(c.issued,rg))rows.push([c.cid,a.profile?.company||'',c.name||'',PROG[c.program]||c.program,c.issued,c.status==='revoked'?'Revoked':'Issued']);
+  return {cols:['Certificate ID','Company','Name on certificate','Program','Issued on','Status'],rows:rows.sort((a,b)=>String(a[4]).localeCompare(String(b[4])))}}
+ const rows=bk.filter(b=>T(b.track).ded&&inR(when(b),rg)).sort((a,b)=>(+a.at||0)-(+b.at||0));
+ return {cols:['Booking ID','Company','Contact','Email','Mobile','Training','Attendees','Preferred time','Requested on','Status','Confirmed date','Start (IST)','Trainer','Note to client'],
+  rows:rows.map(b=>[b.bid,b.company||'',b.contact||'',b.email||'',b.mobile||'',T(b.track).name,+b.people||0,b.pref||'',b.at?ymd(new Date(+b.at)):'',ST_LABEL[b.status]||b.status,b.date||'',b.time?fTime(b.time):'',b.trainer||'',b.reply||''])};
+}
+function repMeta(){const [f,t]=[$('#repFrom').value,$('#repTo').value],k=$('#repKind').value;
+ const period=!f&&!t?'All time':`${f?fDate(f):'start'} – ${t?fDate(t):'today onwards'}`;
+ return {k,title:REP_TITLE[k],period,file:`leadrat-${k}-report-${f||'all'}${t?'-to-'+t:''}`};}
+function rRepPrev(){
+ if(!$('#repPrev'))return;const {cols,rows}=buildReport($('#repKind').value),m=repMeta();
+ $('#repPrev').innerHTML=`<div class="rep-h"><b>${esc(m.title)}</b> · ${esc(m.period)} · <span class="mut">${rows.length} row${rows.length===1?'':'s'}</span></div>`+(rows.length?`<div class="rep-wrap"><table class="rep"><thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.slice(0,5).map(r=>`<tr>${r.map(v=>`<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${rows.length>5?`<p class="mut" style="font-size:12px;margin:6px 0 0">Preview shows the first 5 rows. The download has all ${rows.length}.</p>`:''}`:'<div class="empty">No data for this report and period.</div>');
+}
+['repKind','repFrom','repTo'].forEach(id=>$('#'+id).addEventListener('change',()=>{if(id!=='repKind')$('#repQuick').value='custom';rRepPrev()}));
+$('#repQuick').addEventListener('change',rRepPrev);
+$('#repXlsx').onclick=async()=>{const {cols,rows}=buildReport($('#repKind').value),m=repMeta();
+ if(!rows.length){$('#repMsg').textContent='No data for this report and period.';return}
+ await save(m.file+'.xlsx',xlsxBlob(m.title,cols,rows));$('#repMsg').textContent=`Downloaded ${m.title} (${rows.length} rows) as Excel.`};
+$('#repPdf').onclick=async()=>{const {cols,rows}=buildReport($('#repKind').value),m=repMeta(),btn=$('#repPdf');
+ if(!rows.length){$('#repMsg').textContent='No data for this report and period.';return}
+ btn.disabled=true;$('#repMsg').textContent='Preparing PDF…';
+ try{const [{jsPDF},{autoTable}]=await Promise.all([import('jspdf'),import('jspdf-autotable')]);
+  const doc=new jsPDF({orientation:cols.length>6?'landscape':'portrait',unit:'pt',format:'a4'}),W=doc.internal.pageSize.getWidth();
+  doc.setFillColor(14,59,54);doc.rect(0,0,W,56,'F');doc.setTextColor(255,255,255);doc.setFont('helvetica','bold');doc.setFontSize(16);doc.text('Leadrat Training · '+m.title,32,35);
+  doc.setTextColor(60,72,70);doc.setFont('helvetica','normal');doc.setFontSize(10);
+  doc.text(`Period: ${m.period}   ·   ${rows.length} row${rows.length===1?'':'s'}   ·   Generated ${fWhen(Date.now())}${team.me?' by '+(team.me.kind==='staff'?team.me.name:'Super Admin'):''}`,32,76);
+  const clean=v=>String(v??'').replace(/[\u2013\u2014]/g,'-').replace(/[\u2018\u2019]/g,"'").replace(/[\u201C\u201D]/g,'"').replace(/\u2026/g,'...').replace(/[^\x20-\x7E\u00A0-\u00FF]/g,'');
+  autoTable(doc,{head:[cols.map(clean)],body:rows.map(r=>r.map(clean)),startY:88,margin:{left:32,right:32},styles:{fontSize:cols.length>12?6.5:cols.length>8?7.5:9,cellPadding:4,overflow:'linebreak'},headStyles:{fillColor:[93,197,174],textColor:[6,35,30],fontStyle:'bold'},alternateRowStyles:{fillColor:[240,248,246]},
+   didDrawPage:d=>{doc.setFontSize(8);doc.setTextColor(120);doc.text('Page '+doc.internal.getNumberOfPages(),W-70,doc.internal.pageSize.getHeight()-16)}});
+  await save(m.file+'.pdf',doc.output('blob'));$('#repMsg').textContent=`Downloaded ${m.title} (${rows.length} rows) as PDF.`}
+ catch(x){$('#repMsg').textContent='Could not create the PDF: '+(x?.message||'error')}
+ finally{btn.disabled=false}};
+/* Stats tiles: each one opens the matching list. */
+let accFilter='';
+const ACC_FILT={attended:'Attended bookings',noshow:'No-shows',cert:'Certificates issued'};
+$('#stats').addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(!b)return;const g=b.dataset.go;
+ if(g==='seats'){$('#sRange').value='all';rAdmin();[...document.querySelectorAll('#admin h3')].find(h=>h.textContent.startsWith('Sessions'))?.scrollIntoView({behavior:'smooth',block:'start'});return}
+ accFilter=g==='accounts'?'':g;$('#aSearch').value='';
+ accounts.forEach(a=>{if(accFilter&&accMatch(a))openAcc.add(a.uid)});rAccounts();
+ $('#accounts').previousElementSibling.previousElementSibling.scrollIntoView({behavior:'smooth',block:'start'})});
+const accMatch=a=>accFilter==='cert'?Object.values(a.certs||{}).some(c=>c&&c.status!=='revoked'):Object.values(a.items||{}).some(b=>b&&b.status===accFilter);
+$('#accFilt').addEventListener('click',e=>{if(e.target.closest('[data-clearf]')){accFilter='';rAccounts()}});
+$('#accounts').addEventListener('click',e=>{if(e.target.closest('[data-clearf]')){accFilter='';$('#aSearch').value='';rAccounts()}});
 /* ---------- Insta Help ---------- */
 const HCATS=['Booking','Joining a session','Certificates','Leadrat CRM','Other'];
 let hCat='';
